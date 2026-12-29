@@ -97,12 +97,12 @@ const SCENE_PROMPT = `너는 장기 롤플레이의 기억 관리자야. 지나�
   [사용자 캐릭터]의 말도 요약하지 말고 대사 그대로 남겨. 나중에 다른 인물이 "너 그때 이렇게 말했잖아"라고 꺼낼 수 있어야 해. 특히 부탁, 약속, 고백, 질문, 변명, 감정을 드러낸 말, 그 장면을 움직인 말. 그 말에 대한 다른 인물의 대답이 있으면 같은 사건에 함께 넣어. 묻고 답하는 대화는 질문과 대답을 모두 인용해(사건 하나에 대사 최대 6개).
   사용자 캐릭터의 대사가 있는 장면이면 적어도 한두 개는 꼭 인용해.
   대사마다 by(말한 사람)와 to(직접 말을 건 상대, 여럿이면 "도윤·하준")를 적어. 이름표가 없는 대사도 주변 행동과 대화의 흐름에서 화자를 파악해. 주인공이 듣고 있거나 메시지를 작성했다는 이유만으로 상대나 화자를 정하지 마. 대화가 누구에게 향하는지 불분명하면 to는 null, 화자가 불분명하면 by는 null로 둬. byEvidence와 toEvidence에 각각 판단을 뒷받침하는 원문 구절을 정확히 옮겨(없으면 null). 서술 문장이면 모두 null.
-  사건 text는 '누가 누구에게 무엇을 어떻게 했는지'가 드러나게 써. 그 일이 일어난 작중 시각이 보이면 time에, 그렇게 한 이유나 계기가 원문에 있으면 why에 적어(없으면 null, 짐작 금지). 이유에 조건이나 날짜가 있으면 줄이지 마.
+  사건 text는 '누가 누구에게 무엇을 어떻게 했는지'가 드러나게 써. 그 일이 일어난 작중 시각이 보이면 time에, why는 사건을 이해하는 데 꼭 필요하고 text에 없으며 원문에 명시된 별도 동기·조건만 적어. 중복·재진술·추론이면 null. 이유에 조건이나 날짜가 있으면 줄이지 마.
   인용은 그 장면 안의 메시지에서만 골라. 다른 장면의 대사를 붙이지 마.
   장면 안의 모든 메시지가 사건 몇 개로든 다뤄져야 해. 인용 없이 넘어간 메시지가 몇 개씩 이어지면 안 돼.
   사건마다 importance를 적어: critical(관계나 이야기가 바뀌는 일: 고백, 폭로, 결정적 약속, 처음 있는 일), major(나중에 다시 꺼낼 만한 일), minor(그 장면 안의 일).
   각 사건에는 with도 적어: 그 사건이 일어난 자리에 실제로 같이 있던 사람(그 자리에 없는데 이름만 나오거나 떠올리거나 이야기에 오른 사람은 넣지 마). 장면 안에서 장소가 바뀌거나 둘로 나뉘면 사건마다 다르게 적어. 전화·문자로 이어진 사람은 그 통화·문자 사건의 with에만 넣어.
-- present: 장면에 실제로 있던 인물 모두(사용자 캐릭터 포함, [등장인물]에 없는 주변 인물도 이름이나 호칭 그대로). 전화·문자로만 이어진 사람도 넣되, 그 사람이 보거나 듣지 못한 일은 아래 unaware로 따로 적어. 같은 메시지 안에서 다른 곳으로 시점이 넘어가 따로 벌어진 부분(예: 다른 배·다른 방에 있는 인물의 장면)에만 나오는 인물은 present에 넣지 마. 그런 부분은 되도록 장면을 따로 나누고, 나누기 어려우면 그 부분 사건의 with에만 적어.
+- present: 장면에 실제로 있던 인물 모두(사용자 캐릭터 포함, [등장인물]에 없는 주변 인물도 이름이나 호칭 그대로). 전화·문자로만 이어진 사람도 넣어. present와 with는 참여 기록일 뿐, 사실 인지의 근거가 아니야. 같은 메시지 안에서 다른 곳으로 시점이 넘어가 따로 벌어진 부분(예: 다른 배·다른 방에 있는 인물의 장면)에만 나오는 인물은 present에 넣지 마. 그런 부분은 되도록 장면을 따로 나누고, 나누기 어려우면 그 부분 사건의 with에만 적어.
 - recollections: 장면에 실제로 있었던 인물마다 1~2문장. 그 인물 입장에서 이 장면이 어떻게 남았는지, 그때 무엇을 느꼈고 무엇이 마음에 걸렸는지.
   그 인물이 보지 못한 일, 다른 인물의 속마음은 넣지 마. 속마음은 이 장면 본문에 드러난 것만 써. 뒤에서 밝혀질 진짜 이유를 앞 장면 회상에 미리 넣지 마.
   remembers: full(온전히 기억) / partial(흐릿하게) / none(기억 못 함). 잠들었거나, 정신을 잃었거나, 술·열·약 등으로 기억이 흐려지는 상태였다면 partial이나 none으로 하고 why에 이유를 적어.
@@ -116,14 +116,9 @@ const SCENE_PROMPT = `너는 장기 롤플레이의 기억 관리자야. 지나�
   곧·지금·요즘·~것 같다처럼 잠깐만 맞는 내용(예: 곧 열이 오를 것 같다)은 사실이 아니야.
   알게 된 때나 바뀐 때가 중요한 사실(몰랐다가 알게 됨, 관계가 바뀜, 끊음)은 그 사실만 읽어도 무슨 일인지 알게 써. 예) "도윤과 하준이 6년 전부터 몰래 연락해 왔다는 걸 처음 알게 됐다". '이 장면에서'처럼 장면을 가리키는 말은 쓰지 마(프로그램이 때를 붙여).
   대상을 줄여 쓰지 마. 원문이 "약을 다 끊겠다"라면 앞서 나온 약 이름을 모두 적어. 예) "수면제와 진통제 등 약을 모두 끊기로 했다".
-  unaware: [등장인물] 가운데 이 사실을 확실히 모르는 인물과 그 이유. [{"who":"하준","why":"그 자리에 없었음"}]. 기본은 [](그 자리에 있던 사람은 다 안다고 봐).
-    이유가 원문에 분명할 때만 적어: 자리에 없었음, 자고 있었음, 귓속말·문자라 못 들었음, 몰래 숨김, 원문에 모른다고 나옴.
-    입 밖에 안 낸 마음·습관이라는 것만으로는 모르는 게 아니야. 함께 사는 사람은 어렴풋이 알거나 눈치챘을 수 있어. 원문에 "알고 있었다", "눈치챘다"가 있으면 아는 거야.
-    아는지 모르는지 원문에 안 나오면 적지 마.
-    about에 적은 인물(사실의 주인공)은 자기 일을 알아. unaware에 넣지 마. 사용자 캐릭터가 몰랐다는 내용은 unaware가 아니라 text에 써(예: "서아는 최근에야 알게 됐다").
-    '(추정)'인 사실은 다른 인물도 보고 짐작할 수 있다는 뜻이니 unaware를 비워.
-  knownBy: 숨긴 일·비밀·귓속말처럼 아는 사람이 갈리는 사실일 때만, 이 장면에서 그 사실을 직접 보거나 듣거나 말해서 알게 된 인물(알려 준 인물 포함)을 적어. 모두가 아는 평범한 사실이거나 확실하지 않으면 [](비움). 모르는 사람은 unaware에, 나중에 알게 되는 사람은 learned에 적어(여기 넣지 마).
-    원문에 그 인물이 "짐작은 갔다", "눈치챘다", "뭔가 숨긴다는 건 안다"처럼 나오면 모르는 게 아니야. 자세히는 모르고 짐작만 하면 {"who":"하준","why":"숨겼지만 짐작은 함","guess":true}로 적어.
+  scope: 기본 general(일반 지식). 비밀처럼 인지 범위가 명백히 한정될 때만 limited(한정 지식).
+  knownBy: 직접 접했거나 대사·행동으로 이미 알고 있음이 확인된 사람만. 참석·불참만으로 앎·모름을 정하지 마.
+  unaware: 일반에서 확실히 모른다는 근거가 있는 사람만 이유와 함께. 두 범위 모두 짐작뿐이면 여기에 guess:true로 적어. 미등록자는 일반은 관계·배경·경험에 따라 판단, 한정은 모름.
   [사용자 캐릭터]의 감정·속마음·성향은 그 인물이 대사로 직접 밝혔을 때만 단정해서 써. 지문이나 다른 인물의 말로만 드러났으면 끝을 "~인 것으로 보인다(추정)"로 써.
 
 지난 장면과 이어지는 일:
@@ -131,11 +126,9 @@ const SCENE_PROMPT = `너는 장기 롤플레이의 기억 관리자야. 지나�
   예) 어젯밤 "왜 이제 와?"라고 쏘아붙인 이유가 오늘 밝혀짐 → {"scene":"S12","what":"'왜 이제 와?'는 약속한 날을 잊은 줄 알고 서운해서 한 말이었던 것으로 보인다(추정)","by":"하준"}.
   [사용자 캐릭터]의 속마음은 본인이 직접 말한 게 아니면 "~였던 것으로 보인다(추정)"로 써. 다른 인물이 짐작한 거면 그 인물이 그렇게 이해했다고 써.
 
-누가 아는지 (단체 장면):
-- 기억은 인물마다 달라. 그 자리에 없던 인물은 그 일을 몰라. 나중에 누가 말해 주거나 직접 보고 알게 될 때까지는.
-- learned: 이 장면에서 [등장인물]이 전에 몰랐던 지난 일을 알게 되면 적어. {"who":"알게 된 인물","scene":"그 일이 있던 장면 번호(예: S4) 또는 null","fact":"알게 된 사실 번호(예: F3) 또는 null","what":"알게 된 내용 한 문장","from":"알려 준 인물 또는 null","guess":false}. 자세히는 모르고 짐작만 하게 됐으면 guess를 true로. 없으면 [].
-  [지난 장면 목록]과 [이미 아는 사실]의 '모름' 표시를 보고, 그 인물이 실제로 듣거나 본 것만 적어. 짐작으로 알아챈 정도면 what에 "눈치챘다"처럼 써.
-  '모름'인 인물이 그 일을 보거나 듣고 반응하면(놀람, 따짐, "도대체 언제 한 거야?", "왜 말 안 했어?") 알게 된 거야. 꼭 learned에 적어.
+인지 갱신:
+- learned: 이전 사실을 새로 접하거나 이미 아는 근거가 드러나면 미등록자·짐작한 사람도 기록해. {"who":"인물","fact":"F3","scene":"S4","what":"실제로 전해진 구체적 내용","from":"전한 인물 또는 null","guess":false}. 짐작뿐이면 guess:true. 없으면 [].
+  근거가 있는 사실 번호마다 따로 적어. 일부 사건만 들었다면 그 내용만 what에 적고 관련 없는 사실은 제외해. 사실 번호나 장면 번호가 없으면 해당 값은 null. 갱신 금지인 사실은 건너뛰어.
 - unaware는 장면이 끝난 때 기준이야. 숨긴 일이라도 같은 장면 안에서 들키거나 털어놓아 그 인물이 알게 되면 unaware에 넣지 마.
 
 사용자 캐릭터:
@@ -153,7 +146,7 @@ const SCENE_PROMPT = `너는 장기 롤플레이의 기억 관리자야. 지나�
 {"scenes":[{"end":25,"time":"…","place":"…","weather":"… 또는 null","title":"…","summary":"…","present":["인물"],
  "events":[{"text":"누가 누구에게 무엇을 어떻게","time":"작중 시각 또는 null","why":"이유·계기 또는 null","importance":"critical|major|minor","with":["그 사건 때 그 자리에 있던 인물"],"quotes":[{"n":"23.4","q":"…","by":"말한 사람 또는 null","to":"들은 사람 또는 null","byEvidence":"화자 근거 또는 null","toEvidence":"수신자 근거 또는 null"}]}],
  "recollections":[{"who":"인물","text":"…","remembers":"full|partial|none","why":"…또는 null","kept":"…또는 null"}],
- "facts":[{"about":"인물","text":"…","evidence":[{"n":"23.9","q":"…"}],"state":false,"replaces":null,"unaware":[{"who":"인물","why":"이유","guess":false}],"knownBy":["인물"]}],
+ "facts":[{"about":"인물","text":"…","evidence":[{"n":"23.9","q":"…"}],"state":false,"scope":"general|limited","replaces":null,"unaware":[{"who":"인물","why":"이유","guess":false}],"knownBy":["인물"]}],
  "learned":[],"later":[]}]}`;
 
 const PRESENCE_SCENES = 40;
@@ -325,14 +318,14 @@ function castNames(value, cast) {
 const WEAK_REASON = /(말하지|말한 적|밝히지|밝힌 적|드러내지|표현하지|속마음|속으로|내색|직접 말|언급|불확실|알 수 없|모름$|확인 안)/;
 
 /**
- * "Does not know" only with a stated reason (not there, asleep, kept secret …). Bare names or a reason like
+ * "Does not know" only with a stated reason beyond attendance. Bare names or a reason like
  * "never said it aloud" are dropped: people who live together often know without being told.
  */
 function reasonedNames(value, cast) {
   const out = [];
   for (const item of Array.isArray(value) ? value : []) {
     const why = typeof item?.why === 'string' ? item.why.trim() : '';
-    if (!why || WEAK_REASON.test(why)) continue;
+    if (!why || WEAK_REASON.test(why) || /부재|불참|(?:자리|현장|장면|그곳).{0,8}(?:없|아니|않|떠)|다른 곳|absent|not present/i.test(why)) continue;
     const hit = castNames([item.who], cast)[0];
     if (hit && !out.includes(hit)) out.push(hit);
   }
@@ -363,7 +356,7 @@ function tidyKnowledge(store) {
     }
   }
   for (const f of store.facts || []) {
-    if (!f.unaware?.length && !f.guess?.length) continue;
+    if (f.scope || f.manual || f.knownLock || f.knowSet || f.edited || (!f.unaware?.length && !f.guess?.length)) continue;
     const next = sensibleKnowledge(f);
     if (JSON.stringify(next.unaware) === JSON.stringify(f.unaware || []) && JSON.stringify(next.guess) === JSON.stringify(f.guess || [])) continue;
     f.unaware = next.unaware;
@@ -385,39 +378,46 @@ function guessNames(value, cast) {
 }
 
 const GUESS_WORDS = /(짐작|눈치|어렴풋|낌새|감은\s*잡|대충\s*알)/;
-const awarenessIn = (...args) => L.awarenessIn(...args);
 
-/**
- * Characters who do not know what happened in a scene: not there (or there but asleep / out cold),
- * minus those who heard about it later.
- */
-function absentFrom(scene, cast) {
-  if (!cast.length || cast.length < 2) return [];
-  const present = scene.present?.length ? scene.present : scene.recollections.map((r) => r.who);
-  if (!present.length) return [];
-  const blank = new Set(scene.recollections.filter((r) => r.remembers === 'none').map((r) => r.who));
-  const heard = new Set((scene.heardLater || []).map((h) => h.who));
-  return cast.filter((n) => (!present.includes(n) || blank.has(n)) && !heard.has(n));
+
+// Keep review bounded. Prefer matching details and names even in old facts,
+// then facts in the last RP memory, then recent items. IDs stay local to a room.
+function reviewFacts(store, slice, sent = []) {
+  const live = liveFacts(store);
+  if (live.length <= 80) return live;
+  const body = slice.filter(m => !m.ooc).map(m => m.content || (m.sentences || []).join(' ')).join('\n').toLowerCase();
+  const ids = new Set(sent);
+  const ranked = live.map((f, index) => {
+    const terms = new Set(String(f.text).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
+    const hits = [...terms].filter(w => body.includes(w)).length;
+    const about = f.about && body.includes(f.about.toLowerCase());
+    return { f, index, score: Math.min(6, hits * 2) + (about ? 2 : 0) + (ids.has(f.id) ? 3 : 0) };
+  });
+  const chosen = new Set(live.slice(-12));
+  ranked.sort((a,b) => b.score - a.score || b.index - a.index);
+  for (const { f } of ranked) {
+    chosen.add(f);
+    if (chosen.size >= 80) break;
+  }
+  return live.filter(f => chosen.has(f));
 }
 
 function buildScenePrompt(store, slice, required, problem = null, preferences = {}) {
   const parts = [];
-  const known = liveFacts(store).slice(-80);
+  const known = preferences.review || reviewFacts(store, slice, preferences.sentFacts);
   const sim = store.mode === 'simulator';
   const cast = sim ? Sim.batchCast(castOf(store), slice, store.castAliases) : castOf(store);
-  const group = cast.length >= 2;
-  // 세계 시뮬레이터: who does not know a fact is everyone else in the room (dozens); the prompt shows only this batch's people.
-  const here = (list) => (sim ? (list || []).filter((n) => cast.includes(n)) : list);
-  const unawareNote = (f) => (group ? [here(f.unaware)?.length ? ` (모름: ${here(f.unaware).join('·')})` : '', here(f.guess)?.length ? ` (짐작만: ${here(f.guess).join('·')})` : ''].join('') : '');
-  parts.push('## 이미 아는 사실', known.length ? known.map((f) => `- ${f.id} ${f.about ? `${f.about}: ` : ''}${f.text}${unawareNote(f)}`).join('\n') : '(없음)');
-  // Earlier scenes by number: a later reveal can point back at one, and who missed it is shown in a group story.
+  const marks = f => {
+    if (!sim) return K.marks(f);
+    const visible = new Set([...cast, ...(store.personas || [])]);
+    const keep = list => list?.filter(name => visible.has(name));
+    return K.marks({scope:f.scope, knownBy:keep(f.knownBy), guess:keep(f.guess), unaware:keep(f.unaware)});
+  };
+  parts.push('## 이미 아는 사실', known.length ? known.map(f => `- ${f.id} ${f.about ? f.about + ': ' : ''}${f.text}${marks(f)}${f.knownLock ? ' (갱신 금지)' : ''}`).join('\n') : '(없음)');
   const list = store.scenes.slice(-PRESENCE_SCENES);
   if (list.length) {
-    parts.push('', group ? '## 지난 장면 목록 (모름 = 그 자리에 없던 인물)' : '## 지난 장면 목록');
-    for (const s of list) {
-      const away = group ? absentFrom(s, cast) : [];
-      parts.push(`- ${s.id} ${[s.time, s.place].filter(Boolean).join(' · ')} ${s.title}${away.length ? ` (모름: ${away.join('·')})` : ''}`);
-    }
+    parts.push('', '## 지난 장면 목록');
+    for (const s of list) parts.push(`- ${s.id} ${[s.time, s.place].filter(Boolean).join(' · ')} ${s.title}`);
   }
   const lines = storyLines(store).slice(-12);
   if (lines.length) {
@@ -429,7 +429,7 @@ function buildScenePrompt(store, slice, required, problem = null, preferences = 
     parts.push('', '## 바로 앞 장면 (참고용)');
     for (const s of previous) parts.push(`- ${[s.time, s.place].filter(Boolean).join(' · ')} ${s.title}: ${s.summary}`);
   }
-  const personas = L.personaNames(slice);
+  const personas = [...new Set([...(store.personas || []), ...L.personaNames(slice)])];
   const head = [];
   if (sim && Sim.narratorLine(store.narrators)) head.push(Sim.narratorLine(store.narrators));
   if (cast.length) head.push(`[등장인물] ${cast.join(', ')}`);
@@ -453,7 +453,7 @@ function buildScenePrompt(store, slice, required, problem = null, preferences = 
   const p = preferences.sceneProfile;
   const base = !p ? standard : p.mode === 'replace' ? p.text : standard + '\n\n[사용자 추가 지침]\n' + p.text;
   if (preferences.detailLevel === 'detailed') guidance.push('장면의 중요한 사건을 빠뜨리지 않도록 행동, 반응, 대화의 맥락과 상황 변화를 구체적으로 기록해. 서로 다른 단계나 반응은 시간순으로 구분해. 추측은 사실로 쓰지 마. 사건이 많으면 한 장면에 우겨 넣지 말고 장면을 나눠.');
-  if (preferences.detailLevel === 'very_detailed') guidance.push('장면을 아주 자세히 기록해. 사건의 계기, 행동, 표정, 접촉, 상대의 반응과 상황 변화, 중요한 대화의 앞뒤를 순서대로 구분해. 반복을 만들어 내거나 추측을 사실로 쓰지 마. 8개 사건을 넘길 흐름은 여러 장면으로 나눠 각 부분을 보존해.');
+  if (preferences.detailLevel === 'very_detailed') guidance.push('장면을 아주 자세히 기록해. 계기는 text와 겹치지 않는 필수 동기만 why에 남겨. 행동, 표정, 접촉, 상대의 반응과 상황 변화, 중요한 대화의 앞뒤를 순서대로 구분해. 반복을 만들어 내거나 추측을 사실로 쓰지 마. 8개 사건을 넘길 흐름은 여러 장면으로 나눠 각 부분을 보존해.');
   if (preferences.npcCoverage === 'expanded') guidance.push('1:1 대화에서도 주변 NPC·모브가 실제로 한 말·행동과 역할, 사건에 미친 영향 및 상대 반응을 구체적으로 정리해. 이름이 없는 단역(경비원, 운전기사, 웨이터 두 명 등)이 등장해 행동하거나 말하면 장면 present에 역할 이름("경비원", "운전기사", "웨이터")으로 적고, 그 자리에 실제로 있던 사건의 with에도 넣어. 이들의 눈에 띄는 행동·대사는 사건 text에 적어. 이름이나 성격을 지어내지 마. 같은 역할은 장면이 달라도 같은 호칭으로 적어.');
   if (preferences.quoteMode === 'narration') guidance.push('인용은 사건의 중요한 서술 문장 위주로 골라. 중요 문답·약속·거절의 대사도 함께 보존해. 서술의 by와 to는 null로 둬.');
   if (preferences.quoteMode === 'both') guidance.push(`사건의 대사와 중요한 서술을 모두 인용해. 각 사건에서 중요한 대사와 행동·표정·접촉·상황 변화의 서술을 각각 원문 문장 번호로 인용해. 대사가 있는 사건도 관련 서술이 있으면 최소 한 문장을 별도 quotes 항목으로 넣어. 원문에 없으면 만들지 마. 사건마다 최대 ${quoteLimit('both')}개. 질문과 답변은 함께 보존하고 서술의 by와 to는 null로 둬. 이름·철자 공개 뒤의 질문과 반응처럼 새 전개가 있으면 별도 사건을 만들어 그 대사를 직접 연결해.`);
@@ -603,17 +603,9 @@ function squash(text) {
  * A line as stored: the speaker tag and "이름 |" prefix taken off, the original and its translation kept.
  * by comes from the speaker tag, then the model, then (for a spoken line in a user message) the user's character.
  */
+const Dialogue = require('./dialogue.cjs');
 function parseLine(raw) {
-  let text = String(raw || '');
-  const tag = text.match(/<speaker="([^"]*)">/);
-  let by = tag ? tag[1].trim() : null;
-  text = text.replace(/<speaker="[^"]*">/g, '').replace(/<\/speaker>/g, '');
-  const prefix = text.match(/^\s*([^|"“(]{1,20}?)\s*\|\s*/);
-  if (prefix) {
-    by = by || prefix[1].trim();
-    text = text.slice(prefix[0].length);
-  }
-  return { by, text: text.replace(/\s+/g, ' ').trim() };
+  return Dialogue.parse(raw);
 }
 
 const untag = (text) => String(text || '').replace(/<\/?speaker[^>]*>/g, '').trim();
@@ -626,7 +618,7 @@ const DATED = /(몰랐|알게|알아챘|깨달|되었|됐다|바뀌|시작했|�
 const TRANSLATION_LINE = /^[*_\s]*[(（]([\s\S]*[가-힣][\s\S]*)[)）][*_\s]*$/;
 const isTranslation = (text) => typeof text === 'string' && TRANSLATION_LINE.test(untag(text));
 const hasTranslation = (text) => /[(（][^()（）]*[가-힣][^()（）]*[)）][*_\s]*$/.test(untag(text));
-const isSpoken = (text) => /^["“'‘「『]/.test(text);
+const isSpoken = (text) => Dialogue.quoted.test(text);
 /** A stored quote's kind: what was recorded when it was made, else read from its text (older data). */
 const isDialogue = (q) => (q?.kind ? q.kind === 'dialogue' : isSpoken(parseLine(q?.text).text));
 
@@ -1108,12 +1100,12 @@ function applyScenes(store, result, slice, required, now, options) {
   }
 }
 
-function applySceneReply(store, result, slice, required, now = new Date().toISOString(), { partial = false, quoteMode = 'dialogue', verifyAttribution = false, strictCoverage = false, allowUncitedUser = false, characterState = false, places = false, keepsakes = false, dateHints = false, notebook = false, notebookStats = null, notebookLang = 'character' } = {}) {
+function applySceneReply(store, result, slice, required, now = new Date().toISOString(), { review = null, partial = false, quoteMode = 'dialogue', verifyAttribution = false, strictCoverage = false, allowUncitedUser = false, characterState = false, places = false, keepsakes = false, dateHints = false, notebook = false, notebookStats = null, notebookLang = 'character' } = {}) {
   const raw = Array.isArray(result?.scenes) ? result.scenes : null;
   if (!raw || !raw.length) return { error: '장면이 비어 있습니다' };
   // OOC talk is never a quote, a fact's evidence or a note's evidence.
   const index = L.indexBatch(slice.filter((m) => !m.ooc));
-  const personas = L.personaNames(slice);
+  const personas = [...new Set([...(store.personas || []), ...L.personaNames(slice)])];
   const cast = castOf(store);
   // 인물의 수첩: each character's note language, from their lines in this slice (Korean for a Korean-bracketed speaker).
   const noteWriters = [...new Set([...(store.personas || []), ...personas])];
@@ -1157,6 +1149,7 @@ function applySceneReply(store, result, slice, required, now = new Date().toISOS
       .map((r) => (personas.includes(r.who) ? { ...r, text: null } : r))
       .filter((r) => r.who && (r.text || personas.includes(r.who)));
     const present = [...new Set([...castNames(item.present, cast), ...splitNames(item.present).filter((n) => personas.includes(n) || !castNames([n], cast).length)])];
+    const knowledgePeople = [...new Set([...cast, ...personas, ...present])].filter(n => !store.narrators?.includes(n));
     const extras = extrasOf(present, store);
     const id = `S${store.nextScene + made.length}`;
     // Optional records, read only while the room asked for them (the prompt asked for them too).
@@ -1206,42 +1199,42 @@ function applySceneReply(store, result, slice, required, now = new Date().toISOS
       // The user's own character: an inner state not said aloud is only a guess.
       if (about && personas.includes(about) && INNER.test(text) && !/추정|보인다|듯하다/.test(text) && !evidence.some((e) => isSpoken(parseLine(e.text).text))) text = `${text.replace(/[.。]\s*$/, '')} (추정)`;
       // The same words about two different people are two facts.
-      if ([...liveFacts(store), ...newFacts].some((known) => (known.about || '') === (about || '') && sameFact(known.text, text))) continue;
+      const duplicate = [...liveFacts(store), ...newFacts].find(known =>
+        (known.about || '') === (about || '') && sameFact(known.text, text));
+      if (duplicate) {
+        // Two scenes in a single response cannot reference the new ID in the prompt.
+        // Accept explicit knowers for exact repetitions only, never fuzzy matches.
+        if (duplicate.text === text && duplicate.sceneId !== id && messages.some(m => !m.ooc)) {
+          for (const who of castNames(f?.knownBy, knowledgePeople)) {
+            if (!duplicate.knownBy?.includes(who)) learned.push({who, fact:duplicate.id, in:id, what:text, quiet:true});
+          }
+        }
+        continue;
+      }
       const replaces = typeof f.replaces === 'string' && store.facts.some((k) => k.id === f.replaces.trim()) ? f.replaces.trim() : null;
       // Something true only for now ("곧 열이 오를 것 같다") is not a lasting fact.
       if (FLEETING.test(text)) continue;
-      // Who does not know it yet: as the model said, plus anyone who was not in the scene at all.
-      const scene = made.at(-1);
-      let unaware = [...new Set([...reasonedNames(f?.unaware, cast), ...absentFrom(scene, cast)])];
-      let guess = guessNames(f?.unaware, cast);
-      unaware = unaware.filter((n) => !guess.includes(n));
-      ({ unaware, guess } = sensibleKnowledge({ about, text, unaware, guess }));
-      // The scene itself may say they know or guessed it ("…뭘 숨겨두는지 대충 짐작은 갔지만").
+      const scope = K.limited(f) ? 'limited' : 'general';
+      const noted = guessNames(f?.unaware, knowledgePeople);
+      const unknown = scope === 'limited' ? [] : reasonedNames(f?.unaware, knowledgePeople).filter(n => !noted.includes(n));
+      const { unaware, guess } = sensibleKnowledge({ about, text, unaware:unknown, guess:noted });
       for (const who of [...unaware]) {
-        const level = awarenessIn(messages, who, text, [...cast, ...personas]);
+        const level = L.awarenessIn(messages.filter(m => !m.ooc), who, text, knowledgePeople);
         if (!level) continue;
-        unaware = unaware.filter((n) => n !== who);
-        if (level === 'guess' && !guess.includes(who)) guess.push(who);
+        unaware.splice(unaware.indexOf(who), 1);
+        if (level === 'guess') guess.push(who);
       }
-      // Who knows it: as the model listed, or (for a fact some people do not know) the people of the scene who do. Empty = not specified.
-      const people = [...cast, ...personas];
-      const knownBy = K.deriveKnownBy({ listed: castNames(f?.knownBy, people), present: castNames(scene.present, people), unaware, guess, guessed: /\(추정\)|추정된다|보인다/.test(text) });
-      newFacts.push({ id: `F${store.nextFact + newFacts.length}`, about, text, evidence, sceneId: id, when: cleanText(item.time, 60), replaces, unaware, guess, ...(f.state === true ? { state: true } : {}), ...(knownBy.length ? { knownBy } : {}), edited: false, createdAt: now });
+      const knownBy = K.deriveKnownBy({ listed: castNames(f?.knownBy, knowledgePeople), unaware, guess, guessed: /\(추정\)|추정된다|보인다/.test(text) });
+      newFacts.push({ id: `F${store.nextFact + newFacts.length}`, about, text, evidence, sceneId: id, when: cleanText(item.time, 60), replaces, scope, unaware, guess, ...(f.state === true ? { state: true } : {}), ...(knownBy.length ? { knownBy } : {}), edited: false, createdAt: now });
     }
     for (const l of Array.isArray(item.learned) ? item.learned : []) {
-      const who = castNames([l?.who], cast)[0];
+      const who = castNames([l?.who], knowledgePeople)[0];
       const what = cleanText(l?.what, 300);
-      if (!who || !what) continue;
+      if (!who || !what || !messages.some(m => !m.ooc)) continue;
       const sceneRef = String(l?.scene ?? '').trim().toUpperCase().replace(/^(\d+)$/, 'S$1') || null;
       const factRef = String(l?.fact ?? '').trim().toUpperCase().replace(/^(\d+)$/, 'F$1') || null;
-      learned.push({ who, what, from: cleanText(l?.from, 40), scene: sceneRef, fact: factRef, in: id, when: cleanText(item.time, 60), guess: l?.guess === true || GUESS_WORDS.test(what) });
-    }
-    // Earlier facts someone did not know: this scene may show they know or guess them now.
-    for (const old of liveFacts(store)) {
-      for (const who of old.unaware || []) {
-        const level = awarenessIn(messages, who, old.text, [...cast, ...personas]);
-        if (level) learned.push({ who, what: level === 'guess' ? `${old.text} — 짐작함` : old.text, from: null, scene: null, fact: old.id, in: id, when: cleanText(item.time, 60), guess: level === 'guess', quiet: true });
-      }
+      if (factRef && review && !review.some(f => f.id === factRef)) continue;
+      learned.push({ who, what, from: cleanText(l?.from, 40), scene: sceneRef, fact: factRef, in: id, when: cleanText(item.time, 60), guess: l?.guess === true || (l?.guess !== false && GUESS_WORDS.test(what)) });
     }
     for (const x of Array.isArray(item.later) ? item.later : []) {
       const scene = String(x?.scene ?? '').trim().toUpperCase().replace(/^(\d+)$/, 'S$1');
@@ -3029,13 +3022,13 @@ function applyRecipientResults(candidates, results) {
  * that scene (an edit, a delete, a swipe) puts the old knowledge back.
  */
 function setKnowing(fact, who, inScene, { unaware, guess }) {
-  const before = { who, in: inScene, unaware: !!fact.unaware?.includes(who), guess: !!fact.guess?.includes(who) };
+  if (fact.knownLock || (guess && fact.knownBy?.includes(who))) return;
+  const before = { who, in: inScene, known: !!fact.knownBy?.includes(who), unaware: !!fact.unaware?.includes(who), guess: !!fact.guess?.includes(who) };
   if (unaware !== undefined) fact.unaware = unaware ? [...new Set([...(fact.unaware || []), who])] : (fact.unaware || []).filter((n) => n !== who);
   if (guess !== undefined) fact.guess = guess ? [...new Set([...(fact.guess || []), who])] : (fact.guess || []).filter((n) => n !== who);
   const after = { unaware: !!fact.unaware?.includes(who), guess: !!fact.guess?.includes(who) };
-  // A list of who knows it (if the fact has one) follows: a person who learned it is added, one who no longer knows is taken off.
-  K.syncKnownBy(fact, who, (before.unaware || before.guess) && !after.unaware && !after.guess);
-  if (inScene && (after.unaware !== before.unaware || after.guess !== before.guess)) {
+  K.syncKnownBy(fact, who, !after.unaware && !after.guess);
+  if (inScene && (after.unaware !== before.unaware || after.guess !== before.guess || before.known !== !!fact.knownBy?.includes(who))) {
     fact.knowHistory = [...(fact.knowHistory || []), before];
     // A later scene changed it again: undoing that scene goes back to what the user had set.
     if (fact.knowSet?.includes(who)) fact.knowSet = fact.knowSet.filter((n) => n !== who);
@@ -3047,7 +3040,7 @@ function setKnowing(fact, who, inScene, { unaware, guess }) {
  * A hand edit of a fact. Fixing its wording and changing who knows it are recorded apart: only the people whose
  * knowing the user set by hand (fact.knowSet) are kept when a scene is undone; a typo fix protects nobody's.
  */
-function editFact(fact, { text, about, unaware, guess, knownBy }) {
+function editFact(fact, { text, about, unaware, guess, knownBy, scope, knownLock }) {
   // Edits from now on are recorded apart; a fact hand-edited before this (edited, no mark) keeps the old rule.
   if (!fact.edited) fact.editsSplit = true;
   else if (!fact.editsSplit && !fact.knowSet) fact.knowSet = [...new Set([...(fact.unaware || []), ...(fact.guess || []), ...(fact.knowHistory || []).map((h) => h.who)])];
@@ -3060,53 +3053,61 @@ function editFact(fact, { text, about, unaware, guess, knownBy }) {
     fact.about = about;
     fact.edited = true;
   }
-  const changed = new Set();
-  for (const [key, next] of [['unaware', unaware], ['guess', guess]]) {
-    if (next === undefined) continue;
-    const before = new Set(fact[key] || []);
-    const after = new Set(next);
-    for (const n of new Set([...before, ...after])) if (before.has(n) !== after.has(n)) changed.add(n);
-    fact[key] = [...after];
-  }
-  if (changed.size) fact.knowSet = [...new Set([...(fact.knowSet || []), ...changed])];
-  // Who knows it, set by hand: kept as written (locked against what later scenes say) until the user empties the list.
-  if (knownBy !== undefined) {
-    const list = [...new Set(knownBy.filter((n) => typeof n === 'string' && n.trim()))];
-    if (JSON.stringify(list) !== JSON.stringify(fact.knownBy || [])) {
-      if (list.length) { fact.knownBy = list; fact.knownLock = true; } else { delete fact.knownBy; delete fact.knownLock; }
-    }
+  const before = ['knownBy', 'unaware', 'guess'].map(k => [k, new Set(fact[k] || [])]);
+  if (scope !== undefined) fact.scope = scope === 'limited' ? 'limited' : 'general';
+  if (knownLock === true) fact.knownLock = true;
+  if (knownLock === false) delete fact.knownLock;
+  for (const [key, next] of Object.entries({ knownBy, unaware, guess })) {
+    if (Array.isArray(next)) fact[key] = next;
   }
   K.reconcile(fact);
+  const changed = new Set();
+  for (const [key, old] of before) {
+    const current = new Set(fact[key] || []);
+    for (const n of new Set([...old, ...current])) if (old.has(n) !== current.has(n)) changed.add(n);
+  }
+  if (changed.size) {
+    fact.knowSet = [...new Set([...(fact.knowSet || []), ...changed])];
+    // New learning must undo to this edit, never to a superseded pre-edit state.
+    if (fact.knowHistory) fact.knowHistory = fact.knowHistory.filter(h => !changed.has(h.who));
+  }
   return fact;
 }
 
 /** Knowledge changes made in scenes that are gone are undone, newest first, except for people the user set by hand. */
 function undoKnowing(facts, droppedIds) {
   const changed = new Set();
-  const state = (f) => JSON.stringify([[...(f.unaware || [])].sort(), [...(f.guess || [])].sort()]);
+  const state = (f) => JSON.stringify([[...(f.knownBy || [])].sort(), [...(f.unaware || [])].sort(), [...(f.guess || [])].sort()]);
   for (const f of facts) {
     if (!f.knowHistory?.length) continue;
     const was = state(f);
-    const gone = f.knowHistory.filter((h) => droppedIds.has(h.in));
-    if (!gone.length) continue;
-    f.knowHistory = f.knowHistory.filter((h) => !droppedIds.has(h.in));
-    if (!f.knowHistory.length) delete f.knowHistory;
-    // Hand-edited before wording and knowing were told apart: what the user set may be knowing, so it stays.
-    if (f.edited && !f.editsSplit) continue;
+    if (!f.knowHistory.some(h => droppedIds.has(h.in))) continue;
     const handSet = new Set(f.knowSet || []);
-    for (const h of [...gone].reverse()) {
-      if (handSet.has(h.who)) continue;
+    // If a middle scene was deleted, a later change still wins. Rebase its
+    // previous state so that undoing it later won't resurrect the deleted scene.
+    for (let i = f.knowHistory.length - 1; i >= 0; --i) {
+      const h = f.knowHistory[i];
+      if (!droppedIds.has(h.in)) continue;
+      f.knowHistory.splice(i, 1);
+      if (f.knownLock || (f.edited && !f.editsSplit) || handSet.has(h.who)) continue;
+      const next = f.knowHistory.slice(i).find(x => x.who === h.who);
+      if (next) {
+        Object.assign(next, { known:h.known, unaware:h.unaware, guess:h.guess });
+        continue;
+      }
       f.unaware = h.unaware ? [...new Set([...(f.unaware || []), h.who])] : (f.unaware || []).filter((n) => n !== h.who);
       f.guess = h.guess ? [...new Set([...(f.guess || []), h.who])] : (f.guess || []).filter((n) => n !== h.who);
-      K.syncKnownBy(f, h.who, true);
+      K.syncKnownBy(f, h.who, h.known ?? !!f.knownBy?.includes(h.who));
+      K.reconcile(f);
     }
+    if (!f.knowHistory.length) delete f.knowHistory;
     if (state(f) !== was) changed.add(f.id);
   }
   // Facts merged before they carried their sources' history: worked out again from the sources (in order, so a
   // merge of merges follows). Anyone who does not know a part does not know the whole.
   const byId = new Map(facts.map((f) => [f.id, f]));
   for (const f of facts) {
-    if (f.knowInherited || !f.sources?.some((id) => changed.has(id))) continue;
+    if (f.knownLock || f.knowInherited || !f.sources?.some((id) => changed.has(id))) continue;
     const parts = f.sources.map((id) => byId.get(id)).filter(Boolean);
     const unaware = [...new Set(parts.flatMap((x) => x.unaware || []))];
     f.unaware = unaware;
@@ -3118,21 +3119,22 @@ function undoKnowing(facts, droppedIds) {
 /** Someone heard about an earlier scene or fact: they know it from then on. */
 function applyLearned(store, learned) {
   for (const l of learned) {
-    const fact = l.fact && store.facts.find((f) => f.id === l.fact);
+    if (!l.fact && !l.scene) continue;
+    const fact = l.fact && store.facts.find(f => f.id === l.fact && !f.replacedBy);
+    if (l.fact && (!fact || fact.knownLock || (l.guess && fact.knownBy?.includes(l.who)))) continue;
     if (fact) setKnowing(fact, l.who, l.in, { unaware: false, guess: !!l.guess });
-    // Seen in the text by the program, not told by the model: fix the fact quietly, no "알게 된 일" line.
     if (l.quiet) continue;
-    const scene = l.scene && store.scenes.find((s) => s.id === l.scene && s.id !== l.in);
-    if (scene && !(scene.heardLater || []).some((h) => h.who === l.who)) {
-      scene.heardLater = [...(scene.heardLater || []), { who: l.who, from: l.from, in: l.in, what: l.what }];
-      // Facts that came out in that scene are now known to them as well.
-      for (const f of store.facts) {
-        if (f.sceneId !== scene.id || !f.unaware?.includes(l.who)) continue;
-        setKnowing(f, l.who, l.in, { unaware: false, guess: l.guess ? true : undefined });
-      }
+    const scene = l.scene && store.scenes.find(s => s.id === l.scene && s.id !== l.in);
+    if (!scene && !fact) continue;
+    const record = { who: l.who, from: l.from, what: l.what, fact: fact?.id || null, ...(l.guess ? { guess: true } : {}) };
+    const same = h => h.who === l.who && h.what === l.what && h.fact === record.fact && !!h.guess === !!record.guess;
+    // A retelling only covers the named detail. Never expand it to every fact of the original scene.
+    if (scene && !(scene.heardLater || []).some(h => h.in === l.in && same(h))) {
+      scene.heardLater = [...(scene.heardLater || []), { ...record, in: l.in }];
     }
-    const target = store.scenes.find((s) => s.id === l.in);
-    if (target) target.learned = [...(target.learned || []), { who: l.who, what: l.what, from: l.from, scene: scene ? scene.id : null, fact: fact ? fact.id : null }];
+    const target = store.scenes.find(s => s.id === l.in);
+    if (target && !target.learned?.some(same)) target.learned = [...(target.learned || []), { ...record, scene: scene?.id || null }];
+
   }
 }
 
@@ -3262,20 +3264,9 @@ function topic(name) {
   return `${name}${code % 28 ? '은' : '는'}`;
 }
 
-/** Who was not there (and does not know), and who heard about it later. */
-function presenceNotes(scene, cast = []) {
-  if (cast.length < 2) return [];
-  const blank = new Set(scene.recollections.filter((r) => r.remembers === 'none').map((r) => r.who));
-  const away = absentFrom(scene, cast).filter((n) => !blank.has(n));
-  const notes = away.length ? [`${away.join('·')}: 자리에 없어 모름`] : [];
-  for (const h of scene.heardLater || []) notes.push(`${h.who}: 나중에 ${h.from ? `${h.from}에게 ` : ''}들음`);
-  return notes;
-}
-
 function memoryNote(scene, cast = []) {
   const missing = scene.recollections.filter((r) => r.remembers !== 'full');
   const notes = missing.map((r) => `${topic(r.who)} ${r.remembers === 'none' ? '기억 못 함' : '흐릿하게만 기억함'}${r.why ? `(${r.why})` : ''}`);
-  notes.push(...presenceNotes(scene, cast));
   if (scene.later?.length) notes.push(`나중에 밝혀짐: ${scene.later.map((x) => x.what.slice(0, 60)).join(' / ')}`);
   return notes.length ? ` ※ ${notes.join(', ')}` : '';
 }
@@ -3407,9 +3398,7 @@ function pickQuotes(quotes, seen = new Set()) {
 
 function renderExpanded(scene, n, personas = [], cast = [], { npc = false } = {}) {
   const lines = [sceneHead(scene, n), scene.summary];
-  const note = presenceNotes(scene, cast).join(', ');
-  if (scene.present?.length && cast.length >= 2) lines.push(`있던 사람: ${scene.present.join('·')}${note ? ` / ${note}` : ''}`);
-  else if (note) lines.push(note);
+  if (scene.present?.length) lines.push('있던 사람: ' + scene.present.join('·'));
   if (npc && scene.extras?.length) lines.push(`주변 인물: ${scene.extras.join('·').slice(0, 60)}`);
   if (scene.events.length) {
     lines.push('사건:');
@@ -3429,7 +3418,7 @@ function renderExpanded(scene, n, personas = [], cast = [], { npc = false } = {}
       // What they did and felt then is fact; how much of it they still hold is separate.
       const text = personas.includes(r.who) ? null : r.text;
       const then = text ? ` 그때: ${text}` : '';
-      if (r.remembers === 'none') lines.push(`- ${r.who} [이 장면을 기억하지 못함${r.why ? `: ${r.why}` : ''}]${then} (본인은 이 일을 모름)`);
+      if (r.remembers === 'none') lines.push(`- ${r.who} [이 장면을 기억하지 못함${r.why ? `: ${r.why}` : ''}]${then}`);
       else if (r.remembers === 'partial') lines.push(`- ${r.who} [흐릿하게만 기억함${r.why ? `: ${r.why}` : ''}]${then}${r.kept ? `${then ? ' /' : ''} 남은 기억: ${r.kept}` : ''}`);
       else if (text) lines.push(`- ${r.who}: ${text}`);
     }
@@ -3438,9 +3427,9 @@ function renderExpanded(scene, n, personas = [], cast = [], { npc = false } = {}
     lines.push('나중에 밝혀진 것:');
     for (const x of scene.later) lines.push(`- ${x.when ? `[${x.when.split(/[~]/)[0].trim()}] ` : ''}${x.what}${x.by ? ` (${x.by}이(가) 알아챔)` : ''}`);
   }
-  if (scene.learned?.length && cast.length >= 2) {
+  if (scene.learned?.length) {
     lines.push('알게 된 일:');
-    for (const l of scene.learned) lines.push(`- ${l.who}${l.from ? `(${l.from}에게 들음)` : ''}: ${l.what}`);
+    for (const l of scene.learned) lines.push(`- ${l.guess ? "[짐작만] " : ""}${l.who}${l.from ? `(${l.from}에게 들음)` : ''}: ${l.what}`);
   }
   return lines.filter(Boolean).join('\n');
 }
@@ -3971,7 +3960,7 @@ const FACT_SOFT = 14;
 function nextFactMerge(store, soft = FACT_SOFT) {
   const groups = new Map();
   for (const f of liveFacts(store)) {
-    if (f.edited) continue;
+    if (f.edited || f.knownLock || f.knowSet?.length) continue;
     const key = f.about || '기타';
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(f);
@@ -4024,7 +4013,7 @@ const FACT_MERGE_PROMPT = `너는 장기 롤플레이의 기억 관리자야. �
 출력 형식: {"merged":[{"text":"합친 사실","from":["F3","F9"]}]}`;
 
 function buildFactMergePrompt(store, about, facts) {
-  const mark = (f) => [f.unaware?.length ? `모름: ${f.unaware.join('·')}` : null, f.guess?.length ? `짐작만: ${f.guess.join('·')}` : null].filter(Boolean).join(' / ');
+  const mark = f => K.marks(f).slice(2,-1);
   const lines = facts.map((f) => {
     const when = f.when ? ` (${String(f.when).split(/[~·]/)[0].trim()})` : '';
     const m = mark(f);
@@ -4065,7 +4054,7 @@ function applyFactMerge(store, about, facts, result, now = new Date().toISOStrin
     if (raw && raw.length > mergedMax(raw)) continue;
     const text = stripAbout(raw, about);
     if (!text || sources.length < 2 || sources.length !== ids.length || sources.some((f) => used.has(f.id))) continue;
-    if (!sources.every((f) => sameSet(f.unaware, sources[0].unaware) && sameSet(f.guess, sources[0].guess))) continue;
+    if (!sources.every((f) => !f.knownLock && !f.knowSet?.length && K.limited(f) === K.limited(sources[0]) && sameSet(f.knownBy, sources[0].knownBy) && sameSet(f.unaware, sources[0].unaware) && sameSet(f.guess, sources[0].guess))) continue;
     const knownBy = K.mergeKnownBy(sources);
     const guessed = (f) => /\(추정\)/.test(f.text);
     if (sources.some(guessed) !== sources.every(guessed)) continue;
@@ -4081,7 +4070,8 @@ function applyFactMerge(store, about, facts, result, now = new Date().toISOStrin
       when: whens.length === 1 ? whens[0] : null,
       unaware: [...(sources[0].unaware || [])],
       guess: [...(sources[0].guess || [])],
-      ...(knownBy.length ? { knownBy, ...(sources.some((f) => f.knownLock) ? { knownLock: true } : {}) } : {}),
+      scope: K.limited(sources[0]) ? 'limited' : 'general',
+      ...(knownBy.length ? { knownBy } : {}),
       // Who learned it in which scene comes along, so undoing that scene undoes it on the merged fact as well.
       ...inheritKnowing(sources),
       sources: sources.map((f) => f.id),
@@ -4150,13 +4140,8 @@ function renderScenes(store, firstInside, { maxChars = 9000, maxSummaries = 40, 
   }
   // Facts grouped by person, in story order. When there are too many, each person keeps their newest ones
   // first (merged facts are new too, and carry the old groundwork), so no one is left out.
-  // Facts the user decided against in a record conflict (기록 충돌) are left out; the people of the scene shown now are told
-  // which facts they do not know.
+  // Keep the scope with its fact, including facts about people outside the last scene.
   const facts = pickFacts(liveFacts(store).filter((f) => !hideFacts?.has(f.id)), maxFacts, factChars);
-  const group = castOf(store).length >= 2;
-  // Only people of the story are told what they do not know (not a bystander named by role).
-  const story = new Set([...castOf(store), ...(store.personas || [])]);
-  const here = (present || []).filter((n) => story.has(n));
   if (facts.length) {
     const groups = new Map();
     let used = 0;
@@ -4171,9 +4156,7 @@ function renderScenes(store, firstInside, { maxChars = 9000, maxSummaries = 40, 
         const datedText = when && DATED.test(base) && !/\d{2}-\d{1,2}-\d{1,2}/.test(base) ? `${base} (${when.split(/[~·]/)[0].trim()})` : base;
       // A state (where someone stays, what they hold) is true as of a scene; a later one may have changed it.
       const dated = f.state && f.sceneId ? `${datedText} (${f.sceneId} 기준)` : datedText;
-        const marks = group ? [f.unaware?.length ? `모름: ${f.unaware.join('·')}` : null, f.guess?.length ? `짐작만: ${f.guess.join('·')}` : null].filter(Boolean) : [];
-        const unknown = K.unknownMarker(f, here, { personas: store.personas || [], covered: group ? f.unaware || [] : [] });
-        return ((marks.length ? `${dated} [${marks.join(' / ')}]` : dated) + unknown).length + 4;
+        return dated.length + K.marks(f).length + 4;
       };
       const marked = liveFacts(store).filter((f) => pin.facts.has(f.id) && !hideFacts?.has(f.id));
       for (const f of marked) { const c = fits(f); if (spent + c > factChars) continue; accepted.add(f.id); spent += c; }
@@ -4185,22 +4168,22 @@ function renderScenes(store, firstInside, { maxChars = 9000, maxSummaries = 40, 
       const datedText = when && DATED.test(base) && !/\d{2}-\d{1,2}-\d{1,2}/.test(base) ? `${base} (${when.split(/[~·]/)[0].trim()})` : base;
       // A state (where someone stays, what they hold) is true as of a scene; a later one may have changed it.
       const dated = f.state && f.sceneId ? `${datedText} (${f.sceneId} 기준)` : datedText;
-      const marks = group ? [f.unaware?.length ? `모름: ${f.unaware.join('·')}` : null, f.guess?.length ? `짐작만: ${f.guess.join('·')}` : null].filter(Boolean) : [];
-      const unknown = K.unknownMarker(f, here, { personas: store.personas || [], covered: group ? f.unaware || [] : [] });
-      const text = (marks.length ? `${dated} [${marks.join(' / ')}]` : dated) + unknown;
+      const text = dated + K.marks(f);
       if (!accepted && used + text.length + 4 > factChars) break;
       used += text.length + 4;
-      trace?.facts?.push(f.id);
       const key = f.about || '기타';
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(text);
+      groups.get(key).push({ text, id:f.id, marked:!!K.marks(f) });
     }
     // One fact per line under its person (a long run of " / " is hard to tell apart), and a fact that a "※" line of the
     // story so far already states exactly is not said twice.
     const details = flow ? flow.split('\n').filter((l) => /^\s*※/.test(l)).map((l) => l.replace(/^\s*※\s*/, '')) : [];
     const lines = [];
     for (const [who, list] of groups) {
-      const kept = list.filter((t) => !details.some((d) => Nb.alike(t, d) >= 0.6));
+      const kept = list.filter(t => t.marked || !details.some(d => Nb.alike(t.text, d) >= 0.6)).map(t => {
+        trace?.facts?.push(t.id);
+        return t.text;
+      });
       if (!kept.length) continue;
       lines.push(kept.length === 1 ? `- ${who}: ${kept[0]}` : `- ${who}:\n${kept.map((t) => `  · ${t}`).join('\n')}`);
     }
@@ -4272,8 +4255,8 @@ module.exports = {
   isDialogue,
   reasonedNames,
   tidyKnowledge,
-  awarenessIn,
-  absentFrom,
+  awarenessIn: L.awarenessIn,
+  reviewFacts,
   applyLearned,
   parseScenesReply,
   attachTranslations,

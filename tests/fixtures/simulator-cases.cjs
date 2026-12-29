@@ -1,6 +1,5 @@
 'use strict';
-// Shared cases for tests/test-simulator-mode.cjs. The character-mode prompts built from these on main (a26b545,
-// before simulator mode existed) are saved in simulator-character-snapshot.json: character mode must not change.
+// Shared cases for the character-mode prompt snapshot in tests/test-simulator-mode.cjs.
 const L = require('../../memory-module/lib/ledger.cjs');
 const S = require('../../memory-module/lib/scenes.cjs');
 

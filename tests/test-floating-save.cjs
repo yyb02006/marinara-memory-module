@@ -52,7 +52,7 @@ test('keyboard and mouse select one row, redraw rebinds by id, folded and stale 
   events.focusin({target:rows[1].row});
   events.click({target:rows[0].row});
   events.input({target:rows[1].row});
-  assert.equal(button.title,'할 일 T2 저장 (Ctrl+Enter)');
+  assert.equal(button.title,'할 일 T2 저장 (Ctrl+S)');
   press();
   rows = [row('T2',2),row('T1',2)];
   ui.refresh();
@@ -73,18 +73,19 @@ test('keyboard and mouse select one row, redraw rebinds by id, folded and stale 
   assert.deepEqual(calls,[['T2',1],['T2',2]]);
 });
 
-test('Ctrl+Enter is exact, ignores IME commits and consumes repeats without submitting twice', () => {
+test('Ctrl+S is exact, ignores IME commits and consumes repeats without submitting twice', () => {
   const isSaveKey = vm.runInNewContext(dock+'\nisSaveKey');
   function key(opts = {}) {
     const event = {
-      key:'Enter', ctrlKey:true, preventDefault(){ this.defaultPrevented=true; },
+      key:'s', ctrlKey:true, preventDefault(){ this.defaultPrevented=true; },
       stopPropagation(){this.stopped=true;}, ...opts,
     };
     return [isSaveKey(event),!!event.stopped,!!event.defaultPrevented];
   }
   assert.deepEqual(key(),[true,true,true]);
+  assert.deepEqual(key({key:'ㄴ',code:'KeyS'}),[true,true,true]);
   assert.deepEqual(key({repeat:true}),[false,true,true]);
-  for (const opts of [{ctrlKey:false},{key:'s'},{shiftKey:true},{altKey:true},{metaKey:true},{isComposing:true},{keyCode:229}]) {
+  for (const opts of [{ctrlKey:false},{key:'Enter'},{shiftKey:true},{altKey:true},{metaKey:true},{isComposing:true},{keyCode:229}]) {
     assert.deepEqual(key(opts),[false,false,false]);
   }
   assert.deepEqual(key({defaultPrevented:true}),[false,false,true]);
@@ -106,7 +107,7 @@ test('a modal takes priority over the editor and unrelated, read-only and disabl
     }
   };
   vm.runInNewContext(dock+'\nsetupSaveDock()',ctx);
-  const press = target => handler({key:'Enter',ctrlKey:true,composedPath:()=>[target],preventDefault(){},stopPropagation(){}});
+  const press = target => handler({key:'s',ctrlKey:true,composedPath:()=>[target],preventDefault(){},stopPropagation(){}});
   press(field);
   dialog={contains:x=>x===field,querySelector:()=>submit};
   press({matches:()=>true});
@@ -119,7 +120,7 @@ test('a modal takes priority over the editor and unrelated, read-only and disabl
   assert.equal(saves,1);
 });
 
-test('a shelf selection focuses the newly rendered scene without scrolling and Ctrl+Enter saves that scene',()=>{
+test('a shelf selection focuses the newly rendered scene without scrolling and Ctrl+S saves that scene',()=>{
   const events={}, listeners={};
   const controls={span:{},b:{}};
   const button={ownerDocument:{},querySelector:s=>controls[s],setAttribute(){},click(){this.onclick({stopPropagation(){}});}};
@@ -133,7 +134,7 @@ test('a shelf selection focuses the newly rendered scene without scrolling and C
   events.click({target:{closest:()=>({dataset:{scene:'S3'}})}});
   ui.refresh();
   assert.equal(focused,scene);
-  const press=target=>events.keydown({key:'Enter',ctrlKey:true,composedPath:()=>[target],preventDefault(){},stopPropagation(){}});
+  const press=target=>events.keydown({key:'s',ctrlKey:true,composedPath:()=>[target],preventDefault(){},stopPropagation(){}});
   press({matches:()=>true});
   assert.equal(saved,undefined);
   press(focused);

@@ -559,7 +559,7 @@ test('group story: a ledger item remembers who does not know it, until they lear
     { id: 'k2', number: 2, speaker: '하준', role: 'assistant', content: '"바다? 나도 갈래." 하준이 끼어들었다.' },
   ]);
   assert.match(L.buildPrompt(ledger, batch)[1].content, /\[등장인물\] 하루, 하준/);
-  L.applyResult(ledger, { open: [{ kind: 'promise', title: '주말 바다', who: '서아', toward: '하루', detail: '주말에 바다 가기로 함', unaware: [{ who: '하준', why: '출근해서 자리에 없었음' }, { who: '없는사람', why: '자리에 없음' }, { who: '하루', why: '직접 말하지 않음' }, '서아'], evidence: [{ n: '1.1', q: '주말에 바다 가자' }] }] }, batch.slice(0, 1));
+  L.applyResult(ledger, { open: [{ kind: 'promise', title: '주말 바다', who: '서아', toward: '하루', detail: '주말에 바다 가기로 함', unaware: [{ who: '하준', why: '하준 몰래 가기로 함' }, { who: '없는사람', why: '자리에 없음' }, { who: '하루', why: '직접 말하지 않음' }, '서아'], evidence: [{ n: '1.1', q: '주말에 바다 가자' }] }] }, batch.slice(0, 1));
   const t = ledger.threads[0];
   assert.deepEqual(t.unaware, ['하준']);
   assert.match(L.renderCompact(ledger), /주말 바다.*\[모름: 하준\]/);

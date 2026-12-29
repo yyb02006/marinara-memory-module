@@ -431,9 +431,9 @@ test('the scene call: asked only while on, answered keepsakes (and a knownBy lis
   const off = await run('kg');
   assert.equal(off.seen[0].includes(Ks.PROMPT), false, 'not asked while off');
   assert.equal(off.store.scenes[0].keepsakes, undefined, 'and not read');
-  assert.match(off.seen[0], /knownBy: 숨긴 일/, 'the knowledge line is part of the usual prompt');
+  assert.match(off.seen[0], /knownBy: 직접 접했거나/, 'the knowledge line is part of the usual prompt');
   assert.deepEqual(off.store.facts[0].knownBy, [EUNSEO, RAON]);
-  assert.deepEqual(off.store.facts[0].unaware, [DAIN]);
+  assert.deepEqual(off.store.facts[0].unaware, [], 'absence alone is not proof');
   settingsFor('kh', { keepsakes: 'on' });
   const on = await run('kh');
   assert.ok(on.seen[0].includes(Ks.PROMPT), 'asked while on');

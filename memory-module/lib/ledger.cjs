@@ -2,6 +2,7 @@
 // Pure ledger logic: sentence numbering, prompt building, reply parsing, validation, applying, rollback, rendering.
 // No engine access here, so every piece can be tested on its own.
 
+const Dialogue = require('./dialogue.cjs');
 const crypto = require('node:crypto');
 const Chain = require('./thread-scenes.cjs');
 const A = require('./aliases.cjs');
@@ -392,10 +393,11 @@ function stripInlineOoc(text) {
   return out;
 }
 
-function prepareMessages(rows, { speechMarks = null } = {}) {
+function prepareMessages(rows, { speechMarks = null, dialogue = null, personaOverride = null } = {}) {
   // The fingerprint (h) is of the message as stored, so a change in how it is read never looks like an edit.
   // Bubbles drawn on the user's side of an HTML chat are the user's own character speaking.
   const user = rows.find((r) => r.role === 'user' && r.speaker)?.speaker || null;
+  const pattern = Dialogue.compile(dialogue);
   const rules = cleanSpeechMarks(speechMarks);
   return rows.map((row) => {
     const speech = [];
@@ -407,9 +409,17 @@ function prepareMessages(rows, { speechMarks = null } = {}) {
     let converted = [];
     if (marks) ({ text: content, converted } = markSpeech(content, marks));
     const sentences = segmentHtmlSpeech(content, speech);
+    // Source content, hashes and sentence numbers stay unchanged. Only normalize matching lines for the reader.
+    const originals = {};
+    if (pattern) sentences.forEach((raw,i) => {
+      const line = Dialogue.match(raw, pattern);
+      if (!line) return;
+      originals[i] = raw;
+      sentences[i] = line.by ? '<speaker="' + line.by + '">' + line.text + '</speaker>' : line.text;
+    });
     const langs = marks ? speechLangs(sentences, converted, marks) : null;
     // c: the tracker's own date, time and weather for this message (not part of the text, so not in h).
-    return { ...rest, content, h: hashText(row.content), ...(trackerMark ? { c: TRACKER_MARK + hashText(JSON.stringify(trackerMark)) } : {}), sentences, ...(langs ? { speechLangs: langs } : {}) };
+    return { ...rest, ...(personaOverride ? { personaOverride } : {}), ...(Object.keys(originals).length ? { originals } : {}), content, h: hashText(row.content), ...(trackerMark ? { c: TRACKER_MARK + hashText(JSON.stringify(trackerMark)) } : {}), sentences, ...(langs ? { speechLangs: langs } : {}) };
   });
 }
 
@@ -601,12 +611,12 @@ const SYSTEM_PROMPT = `너는 장기 롤플레이의 기억 관리자야. 새 �
 새로 열기 전에 현재 장부에 같은 일이 다른 말로 이미 있는지 꼭 확인해. 있으면 open 대신 update야.
 
 누가 아는지 ([등장인물]이 둘 이상일 때):
-- 인물마다 아는 게 달라. open할 때 unaware에 그 일을 확실히 모르는 [등장인물]과 이유를 적어. [{"who":"하준","why":"출근해서 자리에 없었음"}]. 기본은 [](그 자리에 있던 사람은 다 안다고 봐).
-  이유가 원문에 분명할 때만: 자리에 없었음, 자고 있었음, 귓속말·문자라 못 들었음, 몰래 숨김, 원문에 모른다고 나옴. 비밀이면 숨기는 상대가 unaware야.
+- open할 때 unaware에는 그 일을 확실히 모르는 인물과 이유만 적어. 참석·불참만으로 앎·모름을 정하지 마. 기본은 [].
+  이유가 원문에 분명할 때만: 자고 있었음, 귓속말·문자라 못 들었음, 몰래 숨김, 원문에 모른다고 나옴. 비밀이면 숨기는 상대가 unaware야.
   입 밖에 안 낸 마음이라는 것만으로는 모르는 게 아니야. 아는지 모르는지 원문에 안 나오면 적지 마.
   who(그 일의 주인)는 자기 일을 알아. unaware에 넣지 마. 사용자 캐릭터가 모르는 비밀은 toward에 사용자 캐릭터를 적으면 돼.
   원문에 "짐작은 갔다", "눈치챘다"처럼 나오면 모르는 게 아니야. 자세히는 모르고 짐작만 하면 {"who":"하준","why":"숨겼지만 짐작은 함","guess":true}.
-- 장부 항목에 '모름'으로 적힌 인물이 그 일을 직접 듣거나 보게 되면 update에 learned로 그 인물을 적어. 예) "learned":["하준"].
+- 감정·비밀 등 열린 항목에서 모름·짐작으로 표시된 사람이 실제로 알게 되거나 이미 안다는 근거가 나오면 update에 learned로 그 인물을 적어. 예) "learned":["하준"].
   그 일을 보고 놀라거나 따지면("도대체 언제 한 거야?") 알게 된 거야. 같은 메시지들 안에서 들키거나 털어놓으면 처음부터 unaware에 넣지 마.
 
 OOC(이야기 밖 대화):
@@ -1037,7 +1047,7 @@ function reasonedNames(value, cast) {
   const out = [];
   for (const item of Array.isArray(value) ? value : []) {
     const why = typeof item?.why === 'string' ? item.why.trim() : '';
-    if (!why || WEAK_REASON.test(why)) continue;
+    if (!why || WEAK_REASON.test(why) || /부재|불참|(?:자리|현장|장면|그곳).{0,8}(?:없|아니|않|떠)|다른 곳|absent|not present/i.test(why)) continue;
     const hit = castNames([item.who], cast)[0];
     if (hit && !out.includes(hit)) out.push(hit);
   }
@@ -1064,7 +1074,9 @@ function describeThread(thread, today = null) {
 
 /** Names of the characters the user plays (speakers of user messages). */
 function personaNames(messages) {
-  return [...new Set(messages.filter((m) => m.role === 'user' && m.speaker).map((m) => m.speaker))];
+  const forced = messages.find(m => m.personaOverride?.length);
+  if (forced) return forced.personaOverride;
+  return [...new Set(messages.filter(m => m.role === 'user' && m.speaker && m.speaker !== 'User').map(m => m.speaker))];
 }
 
 /** Build the two prompt messages for one batch. context = earlier prepared messages shown without numbers. */
@@ -1282,7 +1294,8 @@ function applyResult(ledger, result, batch, now = new Date().toISOString(), { st
     if (period) thread.period = period;
     const due = thread.kind === 'emotion' ? null : dawnFix(parseDue(item.due, storyDate(batch) || ledger.storyDate), item, evidence, batch);
     if (due) thread.due = due;
-    const learned = castNames(item?.learned, groupCast(ledger));
+    const learned = thread.plan ? [] : castNames(item?.learned,
+      [...new Set([...(ledger.cast || []), ...(ledger.personas || []), ...(thread.unaware || []), ...(thread.guess || [])])]);
     if (learned.length && thread.unaware?.length) thread.unaware = thread.unaware.filter((n) => !learned.includes(n));
     if (learned.length && thread.guess?.length) thread.guess = thread.guess.filter((n) => !learned.includes(n));
     if (((soundsDone(thread, news) && (!strictCloseEvidence || (evidence.length && !hedged(news)))) || (thread.kind === 'emotion' && evidence.length && soundsResolved(news)))) {
