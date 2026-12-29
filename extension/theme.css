@@ -100,7 +100,6 @@ button:not(.primary):not(.file-index):not(.chapter-chip):not(#launch){border-rad
 /* scene cards = admission tickets */
 .file-shelf{gap:14px!important;padding-top:16px!important}
 .file-index{margin-left:0!important;border-radius:3px!important;background:var(--grain),var(--t-paper)!important;color:var(--t-ink)!important;border:1.5px solid var(--t-ink)!important;box-shadow:3px 3px 0 var(--t-ink)!important;
-  -webkit-mask:radial-gradient(circle at 0 72%,#0000 7px,#000 7.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 72%,#0000 7px,#000 7.5px) right/51% 100% no-repeat;
   padding:22px 14px 18px 26px!important}
 .file-index:before{display:none!important}
 .file-index:after{content:"";position:absolute;left:9px;right:9px;top:72%;border-top:1.5px dashed var(--t-ink);opacity:.55}
@@ -215,8 +214,8 @@ pre{font-size:12.5px!important;line-height:1.85!important}
 .file-index .file-foot{position:absolute!important;left:30px!important;right:12px!important;bottom:18px!important;top:auto!important;padding:0!important}
 .file-index.is-current:before{top:8px!important;right:8px!important;width:40px!important;height:40px!important}
 .chapter-chip{max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
-.file-index{-webkit-mask:radial-gradient(circle at 0 calc(100% - 52px),#0000 7px,#000 7.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% calc(100% - 52px),#0000 7px,#000 7.5px) right/51% 100% no-repeat!important;
-  mask:radial-gradient(circle at 0 calc(100% - 52px),#0000 7px,#000 7.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% calc(100% - 52px),#0000 7px,#000 7.5px) right/51% 100% no-repeat!important}
+/* A pair of 51% masks clipped the right edge at fractional widths. Cut only the two ticket notches. */
+.file-index{clip-path:polygon(0 0,100% 0,100% calc(100% - 59px),calc(100% - 5px) calc(100% - 57px),calc(100% - 7px) calc(100% - 52px),calc(100% - 5px) calc(100% - 47px),100% calc(100% - 45px),100% 100%,0 100%,0 calc(100% - 45px),5px calc(100% - 47px),7px calc(100% - 52px),5px calc(100% - 57px),0 calc(100% - 59px))}
 .file-index .file-code{letter-spacing:0!important;font-size:8.5px!important}
 .file-index .file-code{white-space:normal!important;overflow:visible!important;line-height:1.5}.file-index .file-range{display:block;opacity:.75;font-family:var(--body-font)!important;font-size:10px}.file-index .file-range{white-space:nowrap}
 

@@ -1,7 +1,5 @@
 'use strict';
-// 아는 사람·모르는 사람 (knowledge, built in): the scene prompt's small addition and its parsing, who knows a fact derived
-// from the scene's own unaware/heard-later data, later learning and undoing, hand edits that lock, the "(…는 모름)" marker for
-// the people of the scene shown now, the route and the screen. Invented names only.
+// Fact-level knowledge and explicit update locks. Invented names only.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -35,7 +33,7 @@ const cast = [DOHA, IAN, SOYUL, JIHU];
 
 // ---- the prompt ----
 test('prompt: the scene prompt itself asks for knownBy (a small addition), and the optional parts are not involved', () => {
-  assert.match(S.SCENE_PROMPT, /knownBy: 숨긴 일·비밀·귓속말처럼 아는 사람이 갈리는 사실일 때만/);
+  assert.match(S.SCENE_PROMPT, /knownBy: 직접 접했거나/);
   assert.match(S.SCENE_PROMPT, /"unaware":\[\{"who":"인물","why":"이유","guess":false\}\],"knownBy":\["인물"\]/);
   const messages = L.prepareMessages([{ id: 'm1', number: 1, role: 'user', speaker: NARI, content: '"안녕."' }]);
   assert.equal(S.buildScenePrompt(S.emptyStore(), messages, 1, null, {})[0].content, `${S.SCENE_PROMPT}\n\n${S.LINES_PROMPT}`, 'nothing else is added (the story-line part is always there)');
@@ -56,24 +54,27 @@ const apply = (facts, present = [DOHA, IAN], personas = []) => {
 };
 
 test('parsing: the model\'s list is matched to the story\'s people; the people who do not know it are never in it', () => {
-  const [f] = apply([fact({ knownBy: [IAN, '낯선 사람', DOHA, SOYUL], unaware: [{ who: SOYUL, why: '자리에 없었음' }] })]);
+  const [f] = apply([fact({ knownBy: [IAN, '낯선 사람', DOHA, SOYUL], unaware: [{ who: SOYUL, why: '당사자가 전혀 몰랐다고 답함' }] })]);
   assert.deepEqual(f.knownBy, [IAN, DOHA], 'a stranger and someone who does not know it are dropped');
-  assert.deepEqual(f.unaware, [SOYUL, JIHU], 'the unaware list is what it always was (it is the fact\'s "unknownTo")');
-  assert.deepEqual(K.knowledgeOf(f), { knownBy: [IAN, DOHA], unknownTo: [SOYUL, JIHU] });
+  assert.deepEqual(f.unaware, [SOYUL], 'only the explicit list');
+  assert.deepEqual(K.knowledgeOf(f), { knownBy: [IAN, DOHA], unknownTo: [SOYUL] });
   // The user's own character (the speaker of the user's messages) may be named.
   const withUser = L.prepareMessages([{ id: 'u1', number: 1, role: 'user', speaker: NARI, content: slice[0].content }, slice[1]]);
   const user = S.applyScenes({ ...S.emptyStore(), cast, personas: [NARI] }, { scenes: [{ end: 2, place: '방', title: '금고', summary: '요약', present: [DOHA, NARI], events: [{ text: '숨겼다', quotes: [] }], recollections: [], facts: [fact({ knownBy: [NARI, DOHA] })] }] }, withUser, 2);
   assert.deepEqual(user.facts[0].knownBy, [NARI, DOHA]);
-  // Wrong shapes are ignored: the list is then worked out from the scene, as with no list.
-  assert.deepEqual(apply([fact({ knownBy: 'x' })])[0].knownBy, [DOHA, IAN]);
-  assert.deepEqual(apply([fact({ knownBy: [null, 3, {}] })])[0].knownBy, [DOHA, IAN]);
+  // Malformed fields cannot turn presence into knowledge.
+  assert.deepEqual(apply([fact({ knownBy: 'x' })])[0].knownBy, undefined);
+  assert.deepEqual(apply([fact({ knownBy: [null, 3, {}] })])[0].knownBy, undefined);
   assert.equal(apply([fact({ knownBy: 'x' })], cast)[0].knownBy, undefined, 'nobody to tell apart: still unspecified');
 });
 
-test('derivation: with no list, a fact some people do not know is known by the others of its scene; a plain fact stays unspecified', () => {
+test('derivation: presence or absence supplies neither list', () => {
   const [secret] = apply([fact({})]);
-  assert.deepEqual(secret.unaware, [SOYUL, JIHU], 'absent from the scene');
-  assert.deepEqual(secret.knownBy, [DOHA, IAN], 'derived from the scene\'s present people');
+  assert.deepEqual(secret.unaware, []);
+  assert.equal(secret.scope,'general');
+  const [absent] = apply([fact({unaware:[{who:SOYUL, why:'그 자리에 없었음'}]})]);
+  assert.deepEqual(absent.unaware, []);
+  assert.equal(secret.knownBy, undefined);
   // Everyone was there: nothing to tell apart.
   const [plain] = apply([fact({})], cast);
   assert.deepEqual(plain.unaware, []);
@@ -84,7 +85,7 @@ test('derivation: with no list, a fact some people do not know is known by the o
   // Those who only suspect it do not know it either.
   const [suspect] = apply([fact({ unaware: [{ who: IAN, why: '숨겼지만 짐작은 함', guess: true }] })]);
   assert.deepEqual(suspect.guess, [IAN]);
-  assert.deepEqual(suspect.knownBy, [DOHA]);
+  assert.equal(suspect.knownBy, undefined);
 });
 
 // ---- learning, undoing, hand edits ----
@@ -102,14 +103,14 @@ const world = () => {
 };
 const learn = (who, fact, extra = {}) => ({ who, fact, scene: 'S1', in: 'S2', what: '알게 됨', from: IAN, guess: false, ...extra });
 
-test('learning: a person who is told is added to the list that exists; a suspicion is not knowing; a fact with no list gets none', () => {
+test('learning: a person who is told is added to the list that exists; a suspicion is not knowing; empty lists can gain a first knower', () => {
   const store = world();
   S.applyLearned(store, [learn(SOYUL, 'F1'), learn(JIHU, 'F1', { guess: true }), learn(SOYUL, 'F2')]);
   const [f1, f2] = store.facts;
   assert.deepEqual(f1.knownBy, [DOHA, IAN, SOYUL]);
   assert.deepEqual(f1.unaware, [], 'both stopped being unaware');
   assert.deepEqual(f1.guess, [JIHU], 'the one who only suspects it is not in the list of those who know');
-  assert.equal('knownBy' in f2, false, 'an old fact without the field is not given one');
+  assert.deepEqual(f2.knownBy, [SOYUL]);
   assert.deepEqual(f2.unaware, []);
 });
 
@@ -121,11 +122,11 @@ test('undo: dropping the scene where it was learned puts the old knowledge back,
   assert.deepEqual(store.facts[0].knownBy, [DOHA, IAN]);
 });
 
-test('hand edit: knownBy is the user\'s (locked against later scenes) until emptied; the lists never contradict each other', () => {
+test('hand edits leave auto updates enabled unless explicitly blocked', () => {
   const store = world();
   const f = store.facts[0];
   S.editFact(f, { knownBy: [IAN, SOYUL] });
-  assert.equal(f.knownLock, true);
+  assert.equal(f.knownLock, undefined);
   // Soyul is on both lists (she was unaware): not knowing wins, she is taken off the list that says she knows.
   assert.deepEqual(f.knownBy, [IAN]);
   S.editFact(f, { unaware: [JIHU] });
@@ -134,21 +135,23 @@ test('hand edit: knownBy is the user\'s (locked against later scenes) until empt
   assert.deepEqual(f.knownBy, [IAN, SOYUL], 'no conflict left');
   S.editFact(f, { unaware: [SOYUL, JIHU] });
   assert.deepEqual(f.knownBy, [IAN], 'someone made unaware by hand leaves the list');
-  // Later scenes do not touch a list the user wrote.
+  S.editFact(f, { knownLock:true });
   S.applyLearned(store, [learn(JIHU, 'F1')]);
   assert.deepEqual(f.knownBy, [IAN]);
-  assert.equal(f.unaware.includes(JIHU), false, 'the unaware list still follows the scenes');
-  // Emptying it gives it back: unspecified, no lock.
+  assert.ok(f.unaware.includes(JIHU));
   S.editFact(f, { knownBy: [] });
-  assert.equal('knownBy' in f, false);
-  assert.equal('knownLock' in f, false);
+  assert.ok(f.knownLock);
+  S.editFact(f, { knownLock:false });
+  S.applyLearned(store, [learn(JIHU, 'F1')]);
+  assert.deepEqual(f.knownBy, [JIHU]);
+  assert.ok(!f.unaware.includes(JIHU));
   // Leaving it out of an edit changes nothing.
   S.editFact(f, { knownBy: [DOHA] });
   S.editFact(f, { text: '다른 말' });
   assert.deepEqual(f.knownBy, [DOHA]);
 });
 
-test('merge: a merged fact is known by those who know every part; unspecified when any part does not say', () => {
+test('merge: only identical knowledge boundaries can merge', () => {
   assert.deepEqual(K.mergeKnownBy([{ knownBy: [DOHA, IAN] }, { knownBy: [IAN, SOYUL] }]), [IAN]);
   assert.deepEqual(K.mergeKnownBy([{ knownBy: [DOHA] }, {}]), []);
   assert.deepEqual(K.mergeKnownBy([]), []);
@@ -157,9 +160,11 @@ test('merge: a merged fact is known by those who know every part; unspecified wh
     { id: 'F1', about: DOHA, text: '열쇠를 서랍 밑에 숨겼다', sceneId: 'S1', unaware: [SOYUL], guess: [], knownBy: [DOHA, IAN], when: null, evidence: [] },
     { id: 'F2', about: DOHA, text: '열쇠가 낡은 서랍에 있다', sceneId: 'S1', unaware: [SOYUL], guess: [], knownBy: [DOHA, JIHU], when: null, evidence: [] },
   ];
+  assert.equal(S.applyFactMerge(store, DOHA, store.facts.slice(), { merged: [{ text:'서랍 열쇠', from:['F1','F2'] }] }), 0);
+  store.facts[1].knownBy = [DOHA,IAN];
   assert.equal(S.applyFactMerge(store, DOHA, store.facts.slice(), { merged: [{ text: '열쇠는 낡은 서랍 밑에 있다', from: ['F1', 'F2'] }] }), 1);
   const merged = store.facts.at(-1);
-  assert.deepEqual(merged.knownBy, [DOHA]);
+  assert.deepEqual(merged.knownBy, [DOHA,IAN]);
   assert.deepEqual(merged.unaware, [SOYUL]);
 });
 
@@ -177,21 +182,21 @@ const factOf = (extra) => ({ id: 'F1', about: DOHA, text: '금고 열쇠를 숨�
 const storeOf = (facts, over = {}) => ({ ...S.emptyStore(), cast, personas: [NARI], facts, scenes: [], ...over });
 const render = (store, present) => S.renderScenes(store, null, { present });
 
-test('marker: only people of the scene shown now who do not know it; no marker without the scene\'s people', () => {
+test('marker: general facts do not mark unlisted participants as unaware', () => {
   const secret = storeOf([factOf({ unaware: [SOYUL], knownBy: [DOHA, IAN] })]);
   const base = render(secret, undefined);
   assert.equal(base, render(secret, []), 'no people given: the text is what it was before this feature');
   assert.equal(render(secret, [IAN]), base, 'a person who knows it: nothing added');
-  assert.match(base, /\[모름: 소율\]/, 'the older mark is still there in a group story');
+  assert.match(base, /\[앎: 도하·이안 \/ 모름: 소율\]/, 'the older mark is still there in a group story');
   assert.equal(render(secret, [IAN, SOYUL]), base, 'already named by the older mark: not repeated');
   const text = render(secret, [IAN, JIHU]);
-  assert.equal(text, `${base} (지후는 모름)`, 'present but not on a list that exists');
+  assert.equal(text, base, 'unlisted is contextual for general knowledge');
   // Not on the list of a fact that has none: nothing is said.
   assert.equal(render(storeOf([factOf({})]), [IAN, JIHU]), render(storeOf([factOf({})]), undefined));
   // The fact's own person, the user's character, people who only suspect it and bystanders named by role are never marked.
   const odd = storeOf([factOf({ knownBy: [IAN], guess: [SOYUL] })]);
   assert.equal(render(odd, [DOHA, NARI, SOYUL, '경비원']), render(odd, undefined));
-  // A person named in the unaware list of a fact with no list at all is marked when the older mark is not shown (one-person story).
+  // The same rules apply to a one-person story.
   const solo = storeOf([factOf({ unaware: [IAN] })], { cast: [DOHA] });
   assert.equal(render(solo, [DOHA]), render(solo, undefined), 'IAN is not a person of that story: nobody to tell');
 });
@@ -200,9 +205,10 @@ test('marker: a few names, then "외 N명"; a fact is marked in its own line onl
   const six = ['가람', '나온', '다솜', '라온', '마루', '바다'];
   const store = storeOf([factOf({ about: six[0], knownBy: [six[0]] }), factOf({ id: 'F2', about: six[0], text: '다른 사실', knownBy: [six[0], six[1], six[2], six[3], six[4], six[5]] })], { cast: six });
   const text = render(store, six);
-  assert.match(text, /금고 열쇠를 숨겼다 \(나온·다솜·라온 외 2명은 모름\)/);
-  assert.match(text, /다른 사실$/m, 'a fact everybody present knows has no marker');
-  assert.equal(K.unknownMarker(factOf({ knownBy: [IAN] }), [SOYUL], { max: 1 }), ' (소율는 모름)');
+  assert.match(text, /금고 열쇠를 숨겼다 \[앎: 가람\]/);
+  assert.match(text, /다른 사실 \[앎: 가람·나온·다솜·라온·마루·바다\]/);
+  assert.equal(K.unknownMarker(factOf({ knownBy: [IAN] }), [SOYUL]), '');
+  assert.equal(K.unknownMarker(factOf({ scope:'limited',knownBy:[six[0]] }),six),' (나온·다솜·라온 외 2명은 모름)');
   assert.equal(K.unknownMarker(null, [IAN]), '');
   assert.equal(K.unknownMarker(factOf({ knownBy: [IAN] }), []), '');
 });
@@ -219,10 +225,10 @@ function seedRoom(room, last = [IAN, JIHU]) {
   return store;
 }
 
-test('service: the memory text tells the people of the last scene what they do not know; nothing changes when no fact has the field', () => {
+test('service: the memory text carries only explicit knowledge marks for general facts', () => {
   seedRoom('ka');
   const text = X.renderMemorySource('ka');
-  assert.match(text, /금고 열쇠를 서랍 밑에 숨겨 두었다 \[모름: 소율\] \(지후는 모름\)/);
+  assert.match(text, /금고 열쇠를 서랍 밑에 숨겨 두었다 \[앎: 도하·이안 \/ 모름: 소율\]/);
   assert.doesNotMatch(text, /비밀 계단을 안다 .*\(.*는 모름\)/, 'a fact that does not say who knows it');
   // The same room with the field removed from every fact: the plain text.
   const store = X.loadScenes('ka');
@@ -240,7 +246,7 @@ test('route: knownBy and unknownTo (the unaware list) are saved from the edit bo
   let r = await edit({ knownBy: '이안, 도하, 낯선사람' });
   assert.ifError(r.error);
   assert.deepEqual(r.result.knownBy, [IAN, DOHA, '낯선사람'], 'names are kept as typed (the screen suggests the story\'s people)');
-  assert.equal(r.result.knownLock, true);
+  assert.equal(r.result.knownLock, undefined);
   r = await edit({ unknownTo: '소율, 지후' });
   assert.deepEqual(r.result.unaware, [SOYUL, JIHU]);
   assert.deepEqual(X.loadScenes('kc').facts[0].unaware, [SOYUL, JIHU]);
@@ -275,4 +281,106 @@ test('screen: 아는 사람 / 모르는 사람 chips (escaped), nothing for a fa
   assert.match(source, /data-f="knownBy"/);
   assert.match(source, /querySelector\('\[data-f="knownBy"\]'\)/);
   assert.match(source, /\.\.\.\(knownBy \? \{ knownBy: knownBy\.value \} : \{\}\)/);
+});
+
+test('limited, solo and general facts use compact, independent labels', async () => {
+  const [f] = apply([fact({scope:'limited',knownBy:[DOHA],unaware:[
+    {who:IAN,why:'몰래 숨김'}, {who:SOYUL,why:'숨긴 것을 짐작함',guess:true}
+  ]})]);
+  assert.deepEqual(f.unaware,[]);
+  assert.deepEqual(f.guess,[SOYUL]);
+  assert.match(render(storeOf([f],{cast:[DOHA]}),[]),/\[한정 \/ 앎: 도하 \/ 짐작만: 소율\]/);
+  assert.equal(K.marks({scope:'limited'}),' [한정]');
+  assert.equal(K.marks({}),'');
+  seedRoom('scope');
+  const r = await call('PATCH /chats/:id/facts/:factId','scope',{scope:'limited',knownLock:true},{factId:'F1'});
+  assert.ifError(r.error);
+  assert.deepEqual(r.result.unaware,[]);
+  assert.equal(r.result.knownLock,true);
+  assert.match(X.renderMemorySource('scope'),/Attendance alone never decides knowledge/);
+});
+
+test('a report never grants the other facts or changes attendance, even with no fact ID', () => {
+  const store = world();
+  const before = structuredClone(store.scenes[0].present);
+  const second = structuredClone(store.facts[1]);
+  S.applyLearned(store,[learn(SOYUL,null),learn(SOYUL,'F1'),learn(JIHU,'F999')]);
+  assert.deepEqual(store.facts[1],second);
+  assert.deepEqual(store.scenes[0].present,before);
+  assert.deepEqual(store.facts[0].knownBy,[DOHA,IAN,SOYUL]);
+  assert.equal(store.scenes[0].heardLater.at(-1).fact,'F1');
+});
+
+test('unlisted → suspicion → knows, removing the middle scene keeps the later learning reversible', () => {
+  const store = world();
+  const f = store.facts[1];
+  S.applyLearned(store,[learn(JIHU,'F2',{guess:true}),learn(JIHU,'F2',{in:'S3'})]);
+  assert.deepEqual(f.knownBy,[JIHU]);
+  S.undoKnowing(store.facts,new Set(['S2']));
+  assert.deepEqual(f.knownBy,[JIHU]);
+  S.undoKnowing(store.facts,new Set(['S3']));
+  assert.equal(f.knownBy,undefined);
+  assert.deepEqual(f.guess,[]);
+  assert.deepEqual(f.unaware,[SOYUL]);
+});
+
+test('review reserves recent items and prioritizes old relevant facts and the last injected IDs per room', () => {
+  const store = world();
+  for (let i=3;i<=150;i++) store.facts.push({id:'F'+i,text:'추가 자료 '+i,about:'기타'});
+  const ids = S.reviewFacts(store,slice,['F2']).map(f=>f.id);
+  assert.equal(ids.length,80);
+  for (const id of ['F1','F2','F150']) assert.ok(ids.includes(id),id);
+  seedRoom('review');
+  X.saveScenes('review',store);
+  service.renderLedger('review');
+  assert.equal(X.sceneOptions('review').sentFacts,undefined,'a preview is not a turn');
+  service.renderLedger('review',true);
+  assert.ok(X.sceneOptions('review').sentFacts.length);
+  assert.equal(X.sceneOptions('other').sentFacts,undefined);
+  X.clearRoomCaches('review');
+  assert.equal(X.sceneOptions('review').sentFacts,undefined);
+});
+
+test('assistant-only room, fallback and manual mode, latest example, recognition without chat edits',async()=>{
+  const room='recognition', store=seedRoom(room);
+  const rows=[{id:'m1',role:'assistant',rowid:1,content:'**별이**｜“안녕하세요.”\n【하늘】 ⇒ 《다녀왔어》'}];
+  X.setEngine({chats:{getById:async()=>({id:room}),listMessages:async()=>rows}});
+  const before=await service.chatMessages(room);
+  const route='/chats/:id/recognition';
+  const initial=(await call('GET '+route,room)).result;
+  assert.deepEqual(initial.detected,[]);
+  assert.equal(initial.latest.by,'별이');
+  const dialogue={sample:'【별이】 ⇒ 《인사》',speaker:'별이',words:'인사'};
+  const save=body=>call('POST '+route,room,body);
+  store.scenes[0].present.push('하늘','별이');
+  const r=await save({mode:'fallback',names:'하늘',dialogue});
+  assert.ifError(r.error);
+  const after=await service.chatMessages(room);
+  assert.deepEqual(L.personaNames(after),['하늘']);
+  assert.deepEqual(X.loadScenes(room).scenes[0].extras,['별이']);
+  assert.equal(after[0].h,before[0].h);
+  assert.equal(after[0].content,rows[0].content);
+  assert.match(S.buildScenePrompt(X.loadScenes(room),after,1)[1].content,/\[사용자 캐릭터\] 하늘/);
+  assert.match(L.buildPrompt(L.emptyLedger(),after)[1].content,/\[사용자 캐릭터\] 하늘/);
+  const latest=(await call('GET '+route,room)).result.latest;
+  assert.equal(latest.by,'하늘');
+  assert.equal(latest.raw,'【하늘】 ⇒ 《다녀왔어》');
+  const result=S.applyScenes(S.emptyStore(),{scenes:[{end:1,title:'인사',summary:'인사',present:['별이','하늘'],
+    events:[{text:'인사',quotes:[{n:'1.1',q:'안녕하세요'},{n:'1.2',q:'다녀왔어'}]}]}]},after,1);
+  assert.ifError(result.error);
+  assert.deepEqual(result.scenes[0].events[0].quotes.map(q=>[q.by,q.kind]),[['별이','dialogue'],['하늘','dialogue']]);
+  rows.push({id:'m2',role:'user',rowid:2,content:'반가워',extra:JSON.stringify({personaSnapshot:{name:'달이'}})});
+  assert.deepEqual(L.personaNames(await service.chatMessages(room)),['달이']);
+  assert.ifError((await save({mode:'manual',names:'별이'})).error);
+  assert.deepEqual(L.personaNames(await service.chatMessages(room)),['별이']);
+  assert.ok((await save({mode:'manual',names:''})).error);
+});
+
+test('dialogue examples are literal, may omit the name and never match plain unmarked narration',()=>{
+  const D=require('../memory-module/lib/dialogue.cjs');
+  const rule=D.compile({sample:'[+.*]《안녕》',words:'안녕'});
+  assert.deepEqual(D.match('[+.*]《새 대사》',rule),{by:null,text:'“새 대사”'});
+  assert.equal(D.match('서술',rule),null);
+  assert.throws(()=>D.compile({sample:'안녕',words:'안녕'}));
+  assert.throws(()=>D.compile({sample:'우산',speaker:'다름',words:'우산'}));
 });

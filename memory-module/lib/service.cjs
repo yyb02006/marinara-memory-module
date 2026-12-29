@@ -830,7 +830,7 @@ function removeRoomFiles(chatId) {
 
 /** Everything held in memory for one room (not the files). The next read loads from disk again. */
 function clearRoomCaches(chatId) {
-  for (const map of [cache, windows, sceneCache, namesCache, addressCache, stateCache, placesCache, conflictsCache, keepsakesCache, notebookCache, trackersCache, recallPrefsCache, selectedViews, vectorCache, chatLangs, langRecords, replyLedgers, translationCache, displayTranslationStatus, preparing, replyViews, speakerColors, recalls, lastSearch, turnQuery, storyDays, storyNow, mysteryRuns]) map.delete(chatId);
+  for (const map of [cache, windows, sentFacts, sceneCache, namesCache, addressCache, stateCache, placesCache, conflictsCache, keepsakesCache, notebookCache, trackersCache, recallPrefsCache, selectedViews, vectorCache, chatLangs, langRecords, replyLedgers, translationCache, displayTranslationStatus, preparing, replyViews, speakerColors, recalls, lastSearch, turnQuery, storyDays, storyNow, mysteryRuns]) map.delete(chatId);
   { const timer = translationTimers.get(chatId); if (timer) { clearTimeout(timer); translationTimers.delete(chatId); } }
   // A finished notebook job's status goes with the room's caches; one still running is stopped by purge/cancel, not dropped here.
   if (notebookJobs.get(chatId)?.state !== 'running') notebookJobs.delete(chatId);
@@ -1358,7 +1358,8 @@ function worldSpecies(chatId) {
 }
 /** The scene call's options: the room's settings, and with World Archive linked, its relations. */
 function sceneOptions(chatId) {
-  const prefs = organizeFor(chatId);
+  const prefs = { ...organizeFor(chatId) };
+  if (sentFacts.has(chatId)) prefs.sentFacts = sentFacts.get(chatId);
   const rels = worldRelations(chatId);
   return rels.length ? { ...prefs, worldRelations: rels } : prefs;
 }
@@ -1513,7 +1514,22 @@ async function characterName(e, id) {
 }
 
 /** The chat as the memory model sees it: visible user/assistant/narrator messages, numbered by position. */
-async function chatMessages(chatId) {
+const Dialogue = require('./dialogue.cjs');
+function recognition(own, detected) {
+  const mode = ['manual','fallback'].includes(own.personaMode) ? own.personaMode : 'auto';
+  const names = nameList(own.personaNames);
+  const effective = mode === 'manual' || (mode === 'fallback' && !detected.length) ? names : detected;
+  return { mode, names, detected, effective, dialogue: own.dialogue || null };
+}
+function updateExtras(store) {
+  for (const scene of store.scenes) {
+    const extras = S.extrasOf(scene.present, store);
+    if (extras.length) scene.extras = extras;
+    else delete scene.extras;
+  }
+}
+
+async function chatMessages(chatId, inspect = null) {
   const e = await engine();
   const rows = await e.chats.listMessages(chatId);
   try { noteSourceKo(chatId, rows); } catch {}
@@ -1543,7 +1559,11 @@ async function chatMessages(chatId) {
   await addTrackerClock(e, chatId, out);
   for (const m of out) delete m.swipe;
   // The room's speech marks ("[…]" is the user's character speaking Italian, say): read as speech, with the language.
-  const prepared = L.prepareMessages(out, { speechMarks: settings().chats?.[chatId]?.speechMarks || null });
+  const own = settings().chats?.[chatId] || {};
+  const state = recognition(own, L.personaNames(out));
+  if (inspect) Object.assign(inspect, state);
+  const prepared = L.prepareMessages(out, { speechMarks: own.speechMarks, dialogue: state.dialogue,
+    personaOverride: state.effective === state.detected ? null : state.effective });
   // Talk outside the story (OOC): marked here, so no part of the memory takes it for the story. Hand-set marks win.
   L.markOoc(prepared, settings().chats?.[chatId]?.ooc || {});
   noteLanguage(chatId, prepared);
@@ -2322,28 +2342,30 @@ async function foldScenes(chatId, store, messages, window, model, job, { minPend
     // If a large scene skips substantial messages, retry smaller complete exchanges.
     // Never mark the omitted messages covered merely to keep moving.
     while (!applied) {
+      const options = sceneOptions(chatId);
+      const review = S.reviewFacts(store, next.slice, options.sentFacts);
       let lastParsed = null;
       let lastCode = null;
       for (let attempt = 0; attempt < 2 && !applied; attempt++) {
-        const reply = await askModel(model, withSetup(setupNote(chatId), S.buildScenePrompt(store, next.slice, next.required, lastError || null, sceneOptions(chatId)), chatId), { maxTokens: sceneTokens(chatId) });
+        const reply = await askModel(model, withSetup(setupNote(chatId), S.buildScenePrompt(store, next.slice, next.required, lastError || null, { ...options, review }), chatId), { maxTokens: sceneTokens(chatId) });
         calls++;
         lastReply = String(reply || '');
         const { result: parsed, truncated } = S.parseScenesReply(reply);
         if (parsed) lastParsed = parsed;
-        const opts = { partial: !!truncated, quoteMode: settings().chats?.[chatId]?.organize?.quoteMode, verifyAttribution: true, strictCoverage: true, ...sceneRecords(chatId), ...(job ? { notebookStats: (job.notebookStats ||= {}) } : {}) };
+        const opts = { review, partial: !!truncated, quoteMode: settings().chats?.[chatId]?.organize?.quoteMode, verifyAttribution: true, strictCoverage: true, ...sceneRecords(chatId), ...(job ? { notebookStats: (job.notebookStats ||= {}) } : {}) };
         const result = parsed ? S.applyScenes(store, parsed, next.slice, next.required, undefined, opts) : { error: truncated ? '응답이 너무 길어서 잘렸습니다' : '응답을 읽지 못했습니다' };
         if (!result.error) applied = result;
         else { lastError = result.error; lastCode = result.errorCode; }
       }
       if (!applied && lastParsed) {
-        const part = S.applyScenes(store, lastParsed, next.slice, next.required, undefined, { partial: true, quoteMode: settings().chats?.[chatId]?.organize?.quoteMode, verifyAttribution: true, strictCoverage: true, ...sceneRecords(chatId) });
+        const part = S.applyScenes(store, lastParsed, next.slice, next.required, undefined, { review, partial: true, quoteMode: settings().chats?.[chatId]?.organize?.quoteMode, verifyAttribution: true, strictCoverage: true, ...sceneRecords(chatId) });
         if (!part.error) applied = part;
         else { lastError = part.error; lastCode = part.errorCode || lastCode; }
       }
       if (applied) break;
       // At the smallest exchange only, allow an uncited user direction. Character replies still need coverage.
       if (maxMessages <= 1 && lastCode === 'coverage_missing' && lastParsed && next.slice.some((m) => m.role === 'user' && !m.ooc)) {
-        const fallback = S.applyScenes(store, lastParsed, next.slice, next.required, undefined, { quoteMode: settings().chats?.[chatId]?.organize?.quoteMode, verifyAttribution: true, strictCoverage: true, allowUncitedUser: true, ...sceneRecords(chatId) });
+        const fallback = S.applyScenes(store, lastParsed, next.slice, next.required, undefined, { review, quoteMode: settings().chats?.[chatId]?.organize?.quoteMode, verifyAttribution: true, strictCoverage: true, allowUncitedUser: true, ...sceneRecords(chatId) });
         if (!fallback.error) applied = fallback;
         else lastError = fallback.error;
       }
@@ -3126,6 +3148,7 @@ function processScenes(chatId, { rebuild = false, reason = 'auto' } = {}) {
         if (personasChanged) {
           store.personas = personas;
           store.cast = cast;
+          updateExtras(store);
         }
         seedNames(chatId, [...cast, ...personas]);
         if (translated || personasChanged || fragments.repaired || voiced || redated) {
@@ -3348,7 +3371,7 @@ const RECALL_STYLES = {
  */
 const SECTION_NOTES = [
   ['[지난 이야기 흐름]', '"[지난 이야기 흐름]" runs from the oldest part of the story (A…, then chapters C…); "… 줄임" stands for a stretch left out. "※" lines are details that must stay exact (dates, deadlines, conditions). '],
-  ['남은 기억', 'A character marked as not remembering a scene does not know what happened in it; one who remembers it only dimly holds just what "남은 기억" says, though "그때" records what they really said and did. '],
+  ['남은 기억', 'Loss of scene memory does not erase knowledge from other sources; one who remembers it only dimly holds just what "남은 기억" says, though "그때" records what they really said and did. '],
   ['[최근 생활]', '"[최근 생활]" says when each person last ate, washed and slept: keep daily life believable, and do not repeat a meal or bath that just happened. '],
   ['[수첩]', '"[수첩]" is what one character privately decided or feels; only that character knows it. Let it show in what they choose and do, never as a speech. '],
   ['[이야기 줄기]', '"[이야기 줄기]" is where each matter the story keeps coming back to stands now (the scenes it ran through in brackets). An older scene about one of them is the past; this is the present. '],
@@ -3384,7 +3407,7 @@ function memoryHeader(style, body = null, { planAnswers = false } = {}) {
       'Do not repeatedly use the same remembered fact as the same rationale for similar advice or care.',
     'When recalling an established event, preserve its dates, elapsed time, counts and circumstances; do not reconstruct or embellish them. ' +
       'Quoted lines are verbatim from the story, shortened for memory; keep writing the story in its own usual format.',
-    'Each character knows only what they saw, heard or were told: "모름: X" or "자리에 없어 모름" means X does not know it — X must not mention it, hint at it or act on it until X learns it in the story, even while others who know it are in the same scene. "짐작만: X" means X suspects it without the details.',
+    'Attendance alone never decides knowledge. Follow fact labels: 앎 knows, 모름 unaware, 짐작만 suspects only. For unlisted people infer from relationships, background and experience, except 한정 (restricted): unaware. Never act on unknown details.',
     ...notes,
     'The weather by a scene is how that day was; do not bring weather up for its own sake.]',
   ];
@@ -4133,14 +4156,18 @@ function memoryLanguage(chatId) {
  * The memory text for the next reply, in the language set for it. Lines not translated yet stay as they are; the
  * translation fills in before the reply when it can and in the background otherwise.
  */
-function renderLedger(chatId) {
+function renderLedger(chatId, forReply = false) {
   const lore = roomSetup(chatId).lore;
-  const text = renderLedgerBody(chatId);
+  const text = renderLedgerBody(chatId, forReply);
   // 배경 설정 goes in as the user wrote it (never translated), ahead of the memory: it changes least.
   return lore ? `${SETUP_LORE_HEAD}\n${lore}${text ? `\n\n${text}` : ''}` : text;
 }
-function renderLedgerBody(chatId) {
-  const source = renderMemorySource(chatId);
+// Only the actual macro render seeds review. Inspector previews and translation probes must not displace it.
+const sentFacts = new Map();
+function renderLedgerBody(chatId, forReply) {
+  let trace = forReply ? {} : null;
+  const source = renderMemorySource(chatId, memoryMaxChars(), trace);
+  if (forReply) sentFacts.delete(chatId);
   if (!source) return '';
   let note = renderNotes.get(chatId);
   const target = memoryLanguage(chatId);
@@ -4165,16 +4192,18 @@ function renderLedgerBody(chatId) {
       let best = null;
       let bestNote = null;
       for (let tries = 0; tries < 24 && budget > 0 && budget <= max; tries++) {
-        const smaller = renderMemorySource(chatId, budget);
+        const attempt = forReply ? {} : null;
+        const smaller = renderMemorySource(chatId, budget, attempt);
         if (!smaller) { if (best) break; budget += STEP; continue; }
         const done = T.translateText(smaller, target, lookup, { names }).text;
-        if (done.length <= max) { best = done; bestNote = renderNotes.get(chatId); if (tries) break; budget += STEP; continue; }
+        if (done.length <= max) { best = done; trace = attempt; bestNote = renderNotes.get(chatId); if (tries) break; budget += STEP; continue; }
         if (best) break;
         budget -= STEP;
       }
       if (best) { text = best; note = bestNote; }
     }
   }
+  if (trace?.over?.facts?.length) sentFacts.set(chatId, trace.over.facts);
   if (note) noteRecallRender(chatId, note);
   // The section headings the header names, in the memory's language like the sections themselves.
   const head = text.indexOf('\n\n');
@@ -4184,7 +4213,7 @@ function renderLedgerBody(chatId) {
     text = top + text.slice(head);
   }
   if (target === 'zh') {
-    return text.replace(/\]\n\n/, ' Labels in Chinese: "不知道" = does not know, "仅猜测" = suspects without the details, "记得" = what is still remembered, "当时" = what they did and felt at the time, "※" lines = details that must stay exact.]\n\n');
+    return text.replace(/\]\n\n/, ' Labels in Chinese: 限定 = restricted, 知道 = knows, "不知道" = does not know, "仅猜测" = suspects without the details, "记得" = what is still remembered, "当时" = what they did and felt at the time, "※" lines = details that must stay exact.]\n\n');
   }
   if (target !== 'en') return text;
   // The labels the notes use in English, so the reply model reads them the same way.
@@ -5147,7 +5176,7 @@ async function routes(app) {
       restoreUndo: (() => { const m = readUndoMeta(chatId); return m ? { at: m.at, from: m.from || null } : null; })(),
       routineGaps: ledger?.routineGaps || [],
       storyNow: storyNow.get(chatId) || ledger?.storyTime || null,
-      personas: scenes?.personas || [],
+      personas: scenes?.personas ?? recognition(settings().chats?.[chatId] || {}, []).effective,
       cast: (scenes?.cast || ledger?.cast || []).filter((n) => !(scenes?.personas || []).includes(n)),
       vectors: (() => {
         const index = loadVectors(chatId);
@@ -5270,6 +5299,7 @@ async function routes(app) {
   const editScenes = (chatId, edit, afterSave) =>
     enqueue(`scenes:${chatId}`, async () => {
       const store = structuredClone(loadScenes(chatId) || S.emptyStore());
+      store.personas ??= recognition(settings().chats?.[chatId] || {}, []).effective;
       const out = edit(store);
       saveScenes(chatId, store);
       afterSave?.(out,store);
@@ -5546,6 +5576,8 @@ async function routes(app) {
         // "unknownTo" is the same list as "unaware" (the people who do not know the fact yet).
         unaware: req.body?.unaware !== undefined ? nameList(req.body.unaware) : req.body?.unknownTo !== undefined ? nameList(req.body.unknownTo) : undefined,
         guess: req.body?.guess !== undefined ? nameList(req.body.guess) : undefined,
+        scope: req.body?.scope,
+        knownLock: typeof req.body?.knownLock === 'boolean' ? req.body.knownLock : undefined,
         knownBy: req.body?.knownBy !== undefined ? nameList(req.body.knownBy) : undefined,
       });
       if (req.body?.sceneId !== undefined && (req.body.sceneId || null) !== (fact.sceneId || null)) {
@@ -5584,8 +5616,9 @@ async function routes(app) {
         manual: true,
         createdAt: new Date().toISOString(),
       };
+      S.editFact(fact, { scope: req.body?.scope || 'general', knownLock: req.body?.knownLock === true });
       // Who knows it was set by hand.
-      const set = [...new Set([...fact.unaware, ...fact.guess])];
+      const set = [...new Set([...fact.unaware, ...fact.guess, ...(fact.knownBy || [])])];
       if (set.length) fact.knowSet = set;
       store.facts.push(fact);
       return fact;
@@ -5614,6 +5647,52 @@ async function routes(app) {
     refuseBusy(chatId, what);
     return fn();
   })));
+
+  app.get('/chats/:id/recognition', guard(async req => {
+    const chatId = safeChatId(req.params.id);
+    const state = {};
+    const messages = await chatMessages(chatId, state);
+    for (let i = messages.length - 1; i >= 0; --i) {
+      const m = messages[i];
+      if (m.ooc) continue;
+      for (let j = m.sentences.length - 1; j >= 0; --j) {
+        const line = Dialogue.parse(m.sentences[j]);
+        if (!Dialogue.quoted.test(line.text)) continue;
+        return { ...state, latest: { number:m.number, raw:(m.originals?.[j] || m.sentences[j]).slice(0,1200),
+          by:line.by, text:line.text.slice(0,1200) } };
+      }
+    }
+    return state;
+  }));
+  app.post('/chats/:id/recognition', guard(async req => {
+    const chatId = safeChatId(req.params.id);
+    const { mode, names, dialogue } = req.body || {};
+    if (!['auto','manual','fallback'].includes(mode)) throw Error('페르소나 방식을 선택하세요.');
+    const manual = nameList(names);
+    if (mode !== 'auto' && !manual.length) throw Error('직접 쓸 페르소나 이름을 입력하세요.');
+    const pattern = Dialogue.compile(dialogue);
+    if (pattern && !Dialogue.match(dialogue.sample, pattern)) throw Error('화자와 본문을 확인하세요.');
+    return withRoom(chatId, async () => {
+      const state = {};
+      await chatMessages(chatId, state);
+      const all = settings();
+      const own = { ...all.chats?.[chatId], personaMode: mode, personaNames: manual };
+      if (pattern) own.dialogue = { sample:dialogue.sample.trim(), speaker:String(dialogue.speaker || '').trim(), words:dialogue.words.trim() };
+      else delete own.dialogue;
+      const { effective } = recognition(own, state.detected);
+      const store = structuredClone(loadScenes(chatId));
+      const ledger = structuredClone(loadLedger(chatId));
+      saveSettings({ ...all, chats: { ...all.chats, [chatId]: own } });
+      if (store) {
+        store.personas = effective;
+        updateExtras(store);
+        saveScenes(chatId, store);
+      }
+      if (ledger) { ledger.personas = effective; saveLedger(chatId, ledger); }
+      recalls.delete(chatId);
+      return { effective };
+    }, '인식 설정을 바꿀');
+  }));
 
   /* ---------- backup and restore (the whole room's memory as one file) ---------- */
   // Reading the room is always safe. Restoring replaces every memory file of the room, so it is refused while a job

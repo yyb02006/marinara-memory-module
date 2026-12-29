@@ -7,3 +7,5 @@
 - Node 24, Python 3 환경에서 `python3 extension/build.py` 후 `node --test --test-concurrency=4 tests/test-*.cjs`를 실행한다. Fastify 경로 검증에는 fastify 5를 설치한다. 수정한 동작에 대한 회귀 테스트를 추가하고 UI 변경은 브라우저에서도 점검한다.
 - 배포 시 서버 런타임의 VERSION을 기준으로 패치·기능·호환성 변경에 맞춰 버전을 정한다. README.md와 MANUAL-KO.md를 동기화하고 CHANGELOG.md 맨 위에 새 버전 및 사용자 영향을 기록한다. 생성물도 함께 커밋한다.
 - `python3 scripts/package.py`로 압축을 검증한다. 배포가 요청된 경우에만 vX.Y.Z 태그를 게시한다. 이미 발행한 버전의 태그와 파일은 덮어쓰지 않는다.
+
+- PR에서는 빌드·테스트·ZIP 검증만 실행한다. 사용자가 배포를 요청한 경우 main의 병합 커밋 메시지를 `publish [vX.Y.Z]`로 시작하면 빌드 성공 후 해당 버전의 태그와 Release를 생성한다. 이때 태그 푸시나 수동 배포를 중복 실행하지 않는다.

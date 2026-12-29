@@ -323,3 +323,9 @@ select[data-scene-pick][hidden]{display:none}
 .mm-quote-fields details textarea{margin-top:6px}
 .mm-quote[data-removed] small::after{content:' · 저장 시 삭제';color:var(--im-ink);font-weight:700}
 @media(max-width:640px){.mm-quote-meta{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mm-quote-meta label:last-child{grid-column:1/-1}}
+
+.workspace{position:relative}
+#sceneTop[hidden],.fact-row label[hidden],.mm-dialog label[hidden]{display:none!important}
+#sceneTop{position:absolute;right:20px;bottom:20px;z-index:5;width:42px;height:42px;border-radius:50%!important;padding:0;font:700 24px/1 sans-serif;box-shadow:0 2px 10px #0003}
+#content:has(#sceneEditor){padding-bottom:82px}
+#recognition blockquote,#linePreview{overflow-wrap:anywhere;white-space:pre-wrap}

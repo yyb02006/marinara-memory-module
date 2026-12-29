@@ -15,7 +15,7 @@ const { fileURLToPath } = require('node:url');
 const TAG = '[memory-module]';
 /** The Marinara versions these patches were made and tested against. */
 const TESTED_MARINARA = ['2.5.1', '2.5.2', '2.5.3', '2.5.4'];
-const VERSION = '0.39.21';
+const VERSION = '0.40.0';
 const NOTES_DIR = process.env.MEMORY_MODULE_NOTES_DIR || path.join(__dirname, 'notes');
 const DEFAULT_NOTE = '_default.txt';
 /** Last safety net only: the service already keeps the memory within its own limit (40,000 by default). */
@@ -219,7 +219,7 @@ const reported = new Set();
 function render(ctx) {
   const chatId = typeof ctx?.chatId === 'string' ? ctx.chatId : '';
   const safeId = /^[A-Za-z0-9_-]{1,128}$/.test(chatId) ? chatId : '';
-  const ledgerText = safeId ? loadService()?.renderLedger(safeId) || '' : '';
+  const ledgerText = safeId ? loadService()?.renderLedger(safeId, true) || '' : '';
   const own = safeId ? readNote(`${safeId}.txt`) : null;
   const note = own ?? (ledgerText ? null : readNote(DEFAULT_NOTE));
   const text = sanitize([ledgerText, note ? note.trim() : ''].filter(Boolean).join('\n\n'));

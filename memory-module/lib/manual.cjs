@@ -211,7 +211,9 @@ function unlinkFact(store, id) {
       if (!f.sources.length) delete f.sources;
     }
   }
-  for (const sc of store.scenes) if (sc.learned?.length) sc.learned = sc.learned.filter(x => x.fact !== id);
+  for (const sc of store.scenes) for (const k of ['learned','heardLater']) {
+    if (sc[k]?.length) sc[k] = sc[k].filter(x => x.fact !== id);
+  }
 }
 function line(store, b) {
   const name = field(b.name, 30, '줄기 이름', true);

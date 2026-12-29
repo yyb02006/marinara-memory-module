@@ -289,7 +289,7 @@ test('group story: who was there, who does not know yet, and who heard about it 
     { about: '하루', text: '진통약을 다시 먹고 있다', evidence: [{ n: '2.1', q: '진통약을 다시' }], unaware: [] },
   ] }] }, msgs.slice(0, 2), 2);
   assert.deepEqual(first.scenes[0].present, ['하루', '서아']);
-  assert.deepEqual(first.facts[0].unaware, ['하준'], 'not in the scene, so he does not know');
+  assert.deepEqual(first.facts[0].unaware, [], 'absence alone is not ignorance');
   // Never said aloud is no reason; no reason at all is no reason.
   const weak = S.applyScenes(store, { scenes: [{ end: 2, title: '속삭임', summary: '.', present: ['서아', '하루', '하준'], events: [{ text: '서아가 비밀을 말함', quotes: [{ n: '1.1', q: '하준한테는 비밀' }, { n: '2.2', q: '약속할게' }] }], recollections: [], facts: [
     { about: '서아', text: '애정표현을 숨기게 됐다', evidence: [{ n: '1.1', q: '하준한테는 비밀' }], unaware: [{ who: '하루', why: '서아가 직접 말하지 않음' }, '하준'] },
@@ -297,21 +297,21 @@ test('group story: who was there, who does not know yet, and who heard about it 
   assert.deepEqual(weak.facts[0].unaware, []);
   S.commitScenes(store, first);
   let text = S.renderScenes(store, null, { expand: 0 });
-  assert.match(text, /하준: 자리에 없어 모름/);
-  assert.match(text, /진통약을 다시 먹고 있다 \[모름: 하준\]/);
-  assert.match(S.buildScenePrompt(store, msgs.slice(2), 4)[1].content, /S1 +속삭임 \(모름: 하준\)/);
+  assert.doesNotMatch(text, /자리에 없어 모름|모름: 하준/);
+  assert.doesNotMatch(S.buildScenePrompt(store, msgs.slice(2), 4)[1].content, /모름: 하준/);
   const second = S.applyScenes(store, { scenes: [{ end: 4, title: '귀가', summary: '.', present: ['서아', '하준'], events: [{ text: '서아가 하준에게 말함', quotes: [{ n: '3.2', q: '약을 다시 먹는대' }, { n: '4.1', q: '뭐?' }] }], recollections: [], facts: [],
     learned: [{ who: '하준이', scene: 'S1', fact: 'F1', what: '하루가 약을 다시 먹는다는 걸 알게 됨', from: '서아' }] }] }, msgs.slice(2), 4);
   S.commitScenes(store, second);
   assert.deepEqual(store.facts[0].unaware, []);
   text = S.renderScenes(store, null, { expand: 2 });
-  assert.match(text, /하준: 나중에 서아에게 들음/);
+  assert.deepEqual(store.facts[0].knownBy, ['하준']);
+  assert.deepEqual(store.scenes[0].present, ['하루', '서아']);
   assert.match(text, /알게 된 일:\n- 하준\(서아에게 들음\): 하루가 약을 다시 먹는다는 걸 알게 됨/);
   assert.doesNotMatch(text, /모름: 하준\]/);
-  // A 1:1 story shows none of this.
+  // Attendance remains visible in solo stories too.
   const solo = structuredClone(store);
   solo.cast = ['하루'];
-  assert.doesNotMatch(S.renderScenes(solo, null, { expand: 2 }), /모름|자리에 없어|있던 사람/);
+  assert.doesNotMatch(S.renderScenes(solo, null, { expand: 2 }), /모름|자리에 없어/);
 });
 
 test('a reveal about an earlier scene is kept on that scene', () => {

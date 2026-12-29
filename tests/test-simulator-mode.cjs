@@ -1,7 +1,7 @@
 'use strict';
 // 세계 시뮬레이터 모드: the card is the narrator (no person, no speaker, no notebook), the NPCs it voices are the people
 // (they join the cast when a scene names them; World Archive's people are read, never written), the batch prompt names
-// only the people the batch names (≤40), character mode is byte for byte what it was (snapshot from main a26b545).
+// only the people the batch names (≤40), character mode follows the reviewed snapshot.
 // Invented scenes; the Hogwarts names only stand for "many named students".
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -26,7 +26,7 @@ const HERMIONE = '헤르미온느 그레인저', RON = '론 위즐리', NEVILLE 
 const simStore = (cast = []) => ({ ...S.emptyStore(), mode: 'simulator', narrators: [C.NARRATOR], castAliases: {}, cast, personas: [C.USER] });
 
 // ---- character mode does not change ----
-test('character mode: the scene, notebook and ledger prompts are exactly what main (425c738) builds', () => {
+test('character mode: the scene, notebook and ledger prompts are consistent with the knowledge scope snapshot', () => {
   const snap = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'simulator-character-snapshot.json'), 'utf8'));
   assert.deepEqual(C.characterPrompts(), snap.prompts);
 });
@@ -86,7 +86,7 @@ test('simulator scene prompt: the narrator line and rules, the batch\'s people o
   const known = simStore([HERMIONE, RON, NEVILLE, '드레이코 말포이', '빈센트 크레이브']);
   known.facts = [{ id: 'F1', about: NEVILLE, text: '시험지를 잃어버렸다', unaware: [RON, '드레이코 말포이', '빈센트 크레이브'], guess: ['빈센트 크레이브'] }];
   const withFacts = S.buildScenePrompt(known, C.slice(), 4, null, {})[1].content;
-  assert.ok(withFacts.includes('- F1 네빌 롱바텀: 시험지를 잃어버렸다 (모름: 론 위즐리)\n'), 'Draco and Crabbe are not in this batch');
+  assert.ok(withFacts.includes('- F1 네빌 롱바텀: 시험지를 잃어버렸다 [모름: 론 위즐리]\n'), 'Draco and Crabbe are not in this batch');
   // The user message is the same as character mode's apart from the head: the messages themselves are not changed.
   const plain = S.buildScenePrompt(C.characterStore(), C.slice(), 4, null, {})[1].content;
   assert.equal(user.content.split('\n## 이미 아는 사실')[1], plain.split('\n## 이미 아는 사실')[1]);
@@ -131,10 +131,11 @@ test('simulator reply: NPCs the scene names become people; their secrets, notes 
   assert.deepEqual(notes.map((n) => n.who), [HERMIONE], 'an NPC keeps a notebook; the narrator never does');
 });
 
-test('character mode reply (unchanged): a narrator card is still the only cast, so NPC knowledge is dropped as before', () => {
+test('character mode: known by a named extra without turning them into a card', () => {
   const store = C.characterStore();
   const out = S.applyScenes(store, { scenes: [{ end: 4, place: '대연회장', title: '저녁', summary: 's', present: [HERMIONE], events: [{ text: 't', quotes: [] }], recollections: [], facts: [{ about: NEVILLE, text: '시험지를 잃어버렸다', evidence: ['3.2'], knownBy: [HERMIONE] }] }] }, C.slice(), 4);
   assert.ifError(out.error);
+  assert.deepEqual(out.facts[0].knownBy, [HERMIONE]);
   assert.deepEqual(store.cast, [C.NARRATOR], 'nothing joins the cast in character mode');
 });
 
