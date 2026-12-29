@@ -22,6 +22,8 @@ manifest = {
     },
 }
 js = (root / 'runtime.js').read_text()
+shared = (root.parent / 'memory-module/lib/thread-scenes.cjs').read_text().split('module.exports = ThreadScenes;')[0]
+js = js.replace('/*__THREAD_SCENES__*/', shared)
 js = js.replace("/*__UI_CSS__*/ ''", "/*__UI_CSS__*/ " + json.dumps((root / 'ui.css').read_text(), ensure_ascii=False))
 js = js.replace("/*__THEME_CSS__*/ ''", "/*__THEME_CSS__*/ " + json.dumps((root / 'theme.css').read_text(), ensure_ascii=False))
 js = js.replace("'/*__VERSION__*/'", json.dumps(version))

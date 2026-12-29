@@ -1,35 +1,15 @@
 #!/bin/sh
-# 기억 서재 (마리나라 엔진용 기억 모듈) — 설치·업데이트
-#   서버(도커):          curl -fsSL https://raw.githubusercontent.com/tlsiddl/marinara-memory-module/main/install.sh | sh
-#   그냥 실행·Termux:    마리나라 폴더에서 같은 명령
-#   이전 버전으로 되돌리기: 같은 명령 끝의 sh 를  sh -s -- rollback  으로
-# 다시 실행하면 업데이트입니다. 기억 데이터는 마리나라 데이터 폴더에 있어서 지워지지 않습니다.
+# 로컬 파일로 기억 서재 설치. 마리나라 폴더에서 sh /압축푼경로/install.sh 실행
 set -e
-
-REPO="tlsiddl/marinara-memory-module"
 ACTION="${1:-install}"
-FILES="memory-module/marinara-memory-runtime.cjs memory-module/memory-cli.cjs memory-module/lib/ledger.cjs memory-module/lib/service.cjs memory-module/lib/scenes.cjs memory-module/lib/recall.cjs memory-module/lib/speakers.cjs memory-module/lib/vectors.cjs memory-module/lib/translate.cjs memory-module/lib/selected.cjs memory-module/lib/aliases.cjs memory-module/lib/names.cjs memory-module/lib/features.cjs memory-module/lib/backup.cjs memory-module/lib/address.cjs memory-module/lib/state.cjs memory-module/lib/places.cjs memory-module/lib/knowledge.cjs memory-module/lib/conflicts.cjs memory-module/lib/keepsakes.cjs memory-module/lib/notebook.cjs memory-module/lib/reasons.cjs memory-module/lib/trackers.cjs memory-module/lib/simulator.cjs memory-module/lib/petnotes.cjs memory-module/lib/worldlink.cjs"
+FILES="memory-module/marinara-memory-runtime.cjs memory-module/memory-cli.cjs memory-module/lib/ledger.cjs memory-module/lib/service.cjs memory-module/lib/manual.cjs memory-module/lib/thread-scenes.cjs memory-module/lib/scenes.cjs memory-module/lib/recall.cjs memory-module/lib/speakers.cjs memory-module/lib/vectors.cjs memory-module/lib/translate.cjs memory-module/lib/selected.cjs memory-module/lib/aliases.cjs memory-module/lib/names.cjs memory-module/lib/features.cjs memory-module/lib/backup.cjs memory-module/lib/address.cjs memory-module/lib/state.cjs memory-module/lib/places.cjs memory-module/lib/knowledge.cjs memory-module/lib/conflicts.cjs memory-module/lib/keepsakes.cjs memory-module/lib/notebook.cjs memory-module/lib/reasons.cjs memory-module/lib/trackers.cjs memory-module/lib/simulator.cjs memory-module/lib/petnotes.cjs memory-module/lib/worldlink.cjs"
 RUNTIME_IN_DOCKER="/app/memory-module/marinara-memory-runtime.cjs"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf '\n[설치 실패] %s\n' "$*" >&2; exit 1; }
 
-fetch() { # fetch <url> <file>
-  if command -v curl >/dev/null 2>&1; then curl -fsSL -o "$2" "$1"
-  elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1"
-  else fail "curl이나 wget이 필요합니다."
-  fi
-}
-
-# Every file comes from one and the same commit, so an update can never mix two versions.
-resolve_base() {
-  if [ -n "$MEMORY_MODULE_BASE" ]; then BASE="$MEMORY_MODULE_BASE"; return; fi
-  SHA=""
-  if command -v curl >/dev/null 2>&1; then API="$(curl -fsSL -m 15 "https://api.github.com/repos/$REPO/commits/main" 2>/dev/null || true)"
-  else API="$(wget -q -T 15 -O - "https://api.github.com/repos/$REPO/commits/main" 2>/dev/null || true)"; fi
-  SHA="$(printf '%s\n' "$API" | sed -n 's/.*"sha": *"\([0-9a-f]\{40\}\)".*/\1/p' | head -n 1)"
-  BASE="https://raw.githubusercontent.com/$REPO/${SHA:-main}"
-}
+fetch() { cp "$1" "$2"; }
+resolve_base() { BASE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"; }
 
 # All files go to a holding folder first and are checked; only then do they replace the old ones,
 # and the old ones are kept in memory-module/.prev (rollback puts them back).
@@ -42,7 +22,7 @@ download_module() { # download_module <marinara folder>
     rel="${f#memory-module/}"
     if ! fetch "$BASE/$f" "$NEW/$rel" || [ ! -s "$NEW/$rel" ]; then
       rm -rf "$NEW"
-      fail "$f 를 받지 못했습니다. 인터넷 연결을 확인해 주세요. 기존 기억 모듈은 그대로입니다."
+      fail "$f 를 받지 못했습니다. 전체 압축을 풀었는지 확인해 주세요. 기존 기억 모듈은 그대로입니다."
     fi
   done
   if ! grep -q "const VERSION" "$NEW/marinara-memory-runtime.cjs"; then
@@ -125,13 +105,13 @@ find_container() {
   if [ $# -gt 1 ]; then
     say "마리나라 서버로 보이는 컨테이너가 여러 개라 어느 것인지 정하지 못했습니다: $*" >&2
     say "설치할 컨테이너 이름을 지정해서 다시 실행해 주세요. 예:" >&2
-    say "  curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | MARINARA_CONTAINER=$1 sh" >&2
+    say "  MARINARA_CONTAINER=$1 sh \"$BASE/install.sh\"" >&2
     return 2
   fi
   if [ -n "$NAMED" ]; then
     say "이름에 marinara가 들어간 컨테이너는 있지만, 그 안에서 마리나라 서버를 찾지 못했습니다: $(printf '%s ' $NAMED)" >&2
     say "마리나라가 켜져 있는지 확인하고, 그래도 안 되면 마리나라 컨테이너 이름을 지정해서 다시 실행해 주세요. 예:" >&2
-    say "  curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | MARINARA_CONTAINER=<컨테이너 이름> sh" >&2
+    say "  MARINARA_CONTAINER=컨테이너이름 sh \"$BASE/install.sh\"" >&2
     return 2
   fi
   return 1

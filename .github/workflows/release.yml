@@ -1,0 +1,58 @@
+name: Release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the current version from main
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: python3 extension/build.py
+      - run: git diff --exit-code -- deliverable/extension.js deliverable/extension.css deliverable/manifest.json
+      - run: npm install --prefix "$RUNNER_TEMP/deps" --ignore-scripts --no-audit --no-fund fastify@5.12.10
+      - run: NODE_PATH="$RUNNER_TEMP/deps/node_modules" node --test --test-concurrency=4 tests/test-*.cjs
+      - id: package
+        run: |
+          tag=$(python3 scripts/package.py)
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then exit 1; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/
+          if-no-files-found: error
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.publish)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          sha256sum --check SHA256SUMS
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md *.zip SHA256SUMS

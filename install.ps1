@@ -1,13 +1,7 @@
-# 기억 서재 (마리나라 엔진용 기억 모듈) — Windows 설치·업데이트
-# 마리나라 폴더에서 PowerShell을 열고:
-#   irm https://raw.githubusercontent.com/tlsiddl/marinara-memory-module/main/install.ps1 | iex
-# 이전 버전으로 되돌리기:
-#   $env:MEMORY_MODULE_ACTION='rollback'; irm https://raw.githubusercontent.com/tlsiddl/marinara-memory-module/main/install.ps1 | iex
-# 다시 실행하면 업데이트입니다. 기억 데이터는 마리나라 데이터 폴더에 있어서 지워지지 않습니다.
+﻿# 기억 서재 로컬 설치·업데이트. 압축을 풀고 install-local.cmd로 실행하세요.
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-$repo = 'tlsiddl/marinara-memory-module'
 $action = if ($env:MEMORY_MODULE_ACTION) { $env:MEMORY_MODULE_ACTION } else { 'install' }
 $env:MEMORY_MODULE_ACTION = $null
 $files = @(
@@ -15,6 +9,8 @@ $files = @(
   'memory-module/memory-cli.cjs',
   'memory-module/lib/ledger.cjs',
   'memory-module/lib/service.cjs',
+  'memory-module/lib/manual.cjs',
+  'memory-module/lib/thread-scenes.cjs',
   'memory-module/lib/scenes.cjs',
   'memory-module/lib/recall.cjs',
   'memory-module/lib/speakers.cjs',
@@ -154,13 +150,7 @@ if ($action -eq 'rollback') {
 Write-Host '== 기억 서재 설치·업데이트 (Windows) =='
 Write-Host "마리나라 폴더를 찾았습니다: $dir"
 
-# Every file from one and the same commit, so an update never mixes two versions.
-$ref = 'main'
-try {
-  $sha = (Invoke-RestMethod -UseBasicParsing -TimeoutSec 15 -Uri "https://api.github.com/repos/$repo/commits/main").sha
-  if ($sha -match '^[0-9a-f]{40}$') { $ref = $sha }
-} catch {}
-$base = if ($env:MEMORY_MODULE_BASE) { $env:MEMORY_MODULE_BASE } else { "https://raw.githubusercontent.com/$repo/$ref" }
+$base = $PSScriptRoot
 
 # All files go to a holding folder first and are checked; only then do they replace the old ones,
 # and the old ones are kept in memory-module\.prev.
@@ -170,14 +160,14 @@ New-Item -ItemType Directory -Force -Path (Join-Path $new 'lib') | Out-Null
 try {
   foreach ($f in $files) {
     $out = Join-Path $new (($f -replace '^memory-module/', '') -replace '/', '\')
-    Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$base/$f" -OutFile $out
+    Copy-Item -LiteralPath (Join-Path $base $f) -Destination $out -Force
     if ((Get-Item $out).Length -eq 0) { throw "$f 가 비어 있습니다" }
   }
   if (-not (Select-String -Path (Join-Path $new 'marinara-memory-runtime.cjs') -Pattern 'const VERSION' -Quiet)) { throw '받은 파일이 올바르지 않습니다' }
 } catch {
   Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue
   Write-Host ''
-  Write-Host "[설치 실패] 파일을 받지 못했습니다 ($($_.Exception.Message)). 인터넷 연결을 확인하고 다시 실행해 주세요. 기존 기억 모듈은 그대로입니다."
+  Write-Host "[설치 실패] 파일을 받지 못했습니다 ($($_.Exception.Message)). 전체 압축을 풀고 실행해 주세요. 기존 기억 모듈은 그대로입니다."
   return
 }
 if (Test-Path (Join-Path $m 'marinara-memory-runtime.cjs')) {
@@ -195,7 +185,7 @@ foreach ($f in $files) {
   Move-Item -Force (Join-Path $new $rel) (Join-Path $m $rel)
 }
 Remove-Item -Recurse -Force $new
-Write-Host "[1/3] 기억 모듈 v$(Get-Version (Join-Path $m 'marinara-memory-runtime.cjs')) 파일을 받았습니다: $m"
+Write-Host "[1/3] 기억 모듈 v$(Get-Version (Join-Path $m 'marinara-memory-runtime.cjs')) 파일을 설치했습니다: $m"
 if (Test-Path $prev) { Write-Host "      (이전 버전은 $prev 에 남겨 두었습니다)" }
 
 # ASCII only: cmd reads .bat files in the console code page.

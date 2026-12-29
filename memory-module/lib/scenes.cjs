@@ -447,9 +447,11 @@ function buildScenePrompt(store, slice, required, problem = null, preferences = 
     message.sentences.forEach((sentence, index) => parts.push(`[${message.number}.${index + 1}] ${String(sentence).replace(/\s*\n\s*/g, ' / ')}`));
   }
   const guidance = [];
-  const base = preferences.quoteMode === 'both'
+  const standard = preferences.quoteMode === 'both'
     ? SCENE_PROMPT.replace('(quotes) 1~4개, 최대 6개', `(quotes) 대사와 서술 합쳐 2~${quoteLimit('both') - 2}개, 최대 ${quoteLimit('both')}개`).replace('(사건 하나에 대사 최대 6개)', `(사건 하나에 인용 최대 ${quoteLimit('both')}개)`)
     : SCENE_PROMPT;
+  const p = preferences.sceneProfile;
+  const base = !p ? standard : p.mode === 'replace' ? p.text : standard + '\n\n[사용자 추가 지침]\n' + p.text;
   if (preferences.detailLevel === 'detailed') guidance.push('장면의 중요한 사건을 빠뜨리지 않도록 행동, 반응, 대화의 맥락과 상황 변화를 구체적으로 기록해. 서로 다른 단계나 반응은 시간순으로 구분해. 추측은 사실로 쓰지 마. 사건이 많으면 한 장면에 우겨 넣지 말고 장면을 나눠.');
   if (preferences.detailLevel === 'very_detailed') guidance.push('장면을 아주 자세히 기록해. 사건의 계기, 행동, 표정, 접촉, 상대의 반응과 상황 변화, 중요한 대화의 앞뒤를 순서대로 구분해. 반복을 만들어 내거나 추측을 사실로 쓰지 마. 8개 사건을 넘길 흐름은 여러 장면으로 나눠 각 부분을 보존해.');
   if (preferences.npcCoverage === 'expanded') guidance.push('1:1 대화에서도 주변 NPC·모브가 실제로 한 말·행동과 역할, 사건에 미친 영향 및 상대 반응을 구체적으로 정리해. 이름이 없는 단역(경비원, 운전기사, 웨이터 두 명 등)이 등장해 행동하거나 말하면 장면 present에 역할 이름("경비원", "운전기사", "웨이터")으로 적고, 그 자리에 실제로 있던 사건의 with에도 넣어. 이들의 눈에 띄는 행동·대사는 사건 text에 적어. 이름이나 성격을 지어내지 마. 같은 역할은 장면이 달라도 같은 호칭으로 적어.');
@@ -959,6 +961,8 @@ function relinkLoose(scene, speakerOf) {
   const keep = [];
   let moved = 0;
   for (const quote of scene.loose) {
+    // Hand-written content stays where the user edited it.
+    if (quote.textEdited || quote.manualId) { keep.push(quote); continue; }
     const event = linkQuote(scene, quote, speakerOf);
     if (event) {
       if (!event.quotes.some((q) => q.number === quote.number && q.sentence === quote.sentence)) event.quotes.push(quote);
@@ -1362,6 +1366,7 @@ function attachTranslations(store, messages) {
     for (const quotes of [...scene.events.map((e) => e.quotes), scene.loose || []]) {
       for (const q of quotes) {
         let touched = false;
+        if (q.textEdited) continue;
         if (!q.translation) {
           const parts = splitBilingual(parseLine(q.text).text);
           if (parts.translation) touched = setQuoteText(q, parseLine(q.text).text);
@@ -2311,7 +2316,7 @@ function sceneLines(store, scene, messages, byNumber, order, ctx) {
   const names = sceneNames(store, scene);
   const byId = ctx.byId || new Map(messages.map((m) => [m.id, m]));
   const lines = [...(scene.events || []).flatMap((event) => (event.quotes || []).map((q) => ({ q, event }))), ...(scene.loose || []).map((q) => ({ q, event: null }))]
-    .filter(({ q }) => isDialogue(q));
+    .filter(({ q }) => !q.textEdited && isDialogue(q));
   for (const line of lines) {
     const found = quoteSource(line.q, byNumber, byId);
     if (found.stale) { line.stale = found.stale; continue; }
@@ -2985,7 +2990,7 @@ function recipientCandidates(store, messages, limit = 20, attempted = new Set())
     const names = [...new Set([...(scene.present || []), ...(store.personas || []), ...(scene.recollections || []).map((r) => r.who)].filter((x) => typeof x === 'string' && x.trim()))];
     for (const quotes of [...(scene.events || []).map((e) => e.quotes || []), scene.loose || []]) {
       for (const q of quotes) {
-        if (q.to || !q.by || attempted.has(q) || !isDialogue(q)) continue;
+        if (q.manual || q.to || !q.by || attempted.has(q) || !isDialogue(q)) continue;
         const message = byNumber.get(q.number);
         if (!message || (q.messageId && q.messageId !== message.id)) continue;
         const source = message.sentences?.[q.sentence - 1];
@@ -3184,16 +3189,29 @@ function changedAt(store, messages) {
 function reconcileScenes(store, messages) {
   const firstChanged = changedAt(store, messages);
   if (firstChanged === -1) return { dropped: 0, lostEdits: 0 };
-  let coveredBefore = 0;
-  let keep = 0;
+  // Story order may differ from chat order. The coverage list always follows actual messages.
+  // A deleted memory leaves a gap in coverage ownership, not a gap in the original chat.
+  const positions = new Map(store.covered.map((m,i) => [m.id,i]));
+  let coveredBefore = firstChanged;
+  let cursor = 0;
+  const dropped = [];
   for (const scene of store.scenes) {
-    if (coveredBefore + scene.messages.length > firstChanged) break;
-    coveredBefore += scene.messages.length;
-    keep++;
+    const refs = scene.messages || [];
+    if (!refs.length) continue;
+    const start = positions.get(refs[0]?.id) ?? cursor;
+    cursor = start + refs.length;
+    if (cursor > firstChanged) {
+      dropped.push(scene);
+      coveredBefore = Math.min(coveredBefore,start);
+    }
   }
-  const dropped = store.scenes.slice(keep);
-  const droppedIds = new Set(dropped.map((s) => s.id));
-  store.scenes = store.scenes.slice(0, keep);
+  const droppedIds = new Set(dropped.map(s => s.id));
+  store.scenes = store.scenes.filter(s => !droppedIds.has(s.id));
+  // An editor-created fact has no source messages to re-extract after a swipe.
+  for (const f of store.facts) if (f.manual && droppedIds.has(f.sceneId)) {
+    f.sceneId = null;
+    f.when = null;
+  }
   store.facts = store.facts.filter((f) => !droppedIds.has(f.sceneId));
   // Someone who learned a secret in a dropped scene does not know it any more (until it is read again).
   undoKnowing(store.facts, droppedIds);
@@ -3789,9 +3807,9 @@ const ARC_KEEP = 10;
  */
 function markStale(store, { scene = null, chapter = null } = {}) {
   const chapters = (store.chapters || []).filter((c) => (scene && c.scenes.includes(scene)) || (chapter && c.id === chapter));
-  for (const c of chapters) if (scene) c.stale = true;
+  for (const c of chapters) if (scene && !c.edited) c.stale = true;
   const ids = new Set(chapters.map((c) => c.id));
-  for (const a of store.arcs || []) if (a.chapters.some((id) => ids.has(id))) a.stale = true;
+  for (const a of store.arcs || []) if (!a.edited && a.chapters.some((id) => ids.has(id))) a.stale = true;
   return chapters.length;
 }
 

@@ -7,7 +7,7 @@
 > Marinara Engine **2.5.1** · **2.5.2** · **2.5.3** · **2.5.4**에서 확인했습니다. 다른 버전에서는 일부 기능이 스스로 꺼질 수 있습니다(아래 참고).
 > **2.5.2로 올리기 전에 마리나라 데이터 폴더를 꼭 백업하세요** — [아래 참고](#마리나라-252로-올릴-때).
 
-지금 버전: **v0.35.2 (베타)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md)
+**개인 수정판 0.39.21** · [설치 및 사용 안내](MANUAL-KO.md) · [이전 변경 내역](CHANGELOG.md) · [최신 배포 ZIP](https://github.com/yyb02006/marinara-memory-module/releases/latest)
 
 ---
 
@@ -51,53 +51,9 @@
 
 ## 설치
 
-### 1. 기억 모듈 (서버)
+[개인 수정판 설치 및 사용 안내](MANUAL-KO.md)를 따라 서버와 화면을 함께 설치하세요. Windows에서는 전체 압축을 풀고 install-local.cmd를 실행합니다. 개인 확장에는 deliverable/memory-library-module.personal-extension.zip을 가져옵니다.
 
-**도커 서버 (벌처·AWS 등)** — 서버 터미널에서:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/tlsiddl/marinara-memory-module/main/install.sh | sh
-```
-
-켜져 있는 마리나라 컨테이너를 찾아 `docker-compose.override.yml`을 만들고 다시 켭니다. 이름에 marinara가 들어간 프록시·봇 같은 다른 컨테이너가 있어도, 안에서 마리나라 서버(`packages/server/dist/index.js`)가 도는 컨테이너만 고릅니다. 마리나라 서버가 여러 개거나 어느 것인지 확실하지 않으면 아무것도 바꾸지 않고 멈추니, 그때는 컨테이너 이름을 지정해 주세요: `curl -fsSL https://raw.githubusercontent.com/tlsiddl/marinara-memory-module/main/install.sh | MARINARA_CONTAINER=컨테이너이름 sh` 이미 그 파일이 있다면 건드리지 않고 넣을 내용을 알려 드립니다. compose를 `-f` 여러 개로 켜고 계셨다면, 앞으로도 마지막에 `-f docker-compose.override.yml`을 붙여 주세요.
-
-**그냥 실행 (Linux·macOS)** — 마리나라 폴더에서 같은 명령을 실행한 뒤, 앞으로는 `start.sh` 대신 이렇게 켜 주세요:
-
-```sh
-bash start-memory.sh
-```
-
-**핸드폰 (Termux)** — 마리나라 폴더에서 같은 명령을 실행한 뒤 `bash start-memory.sh`로 켜 주세요(안에서 `start-termux.sh`를 부릅니다).
-
-**Windows (베타 — 아직 실제 Windows에서 확인 중입니다)** — PowerShell을 열고 아래 명령을 실행해 주세요. 설치기가 기본 설치 위치와 바탕화면·시작 메뉴의 Marinara 바로가기를 확인합니다. 마리나라 폴더 또는 그 안의 하위 폴더에서 실행하면 해당 설치본을 우선합니다.
-
-```powershell
-irm https://raw.githubusercontent.com/tlsiddl/marinara-memory-module/main/install.ps1 | iex
-```
-
-자동으로 찾지 못하면 **폴더 선택 창**이 열립니다. `start.bat`과 `packages` 폴더가 들어 있는 마리나라 폴더를 골라 주세요. 선택 창을 사용할 수 없거나 선택한 위치가 맞지 않으면 터미널에 경로를 붙여 넣을 수 있습니다(따옴표 포함 가능). 경로 입력에서 Enter만 누르면 파일을 변경하지 않고 취소합니다. 설치본이 여러 개 발견되면 번호로 선택하며, 설치 대상 경로를 표시한 뒤 진행합니다.
-
-직접 지정하려면 설치 명령보다 먼저 `$env:MARINARA_DIR = 'D:\Marinara-Engine'`처럼 실제 경로를 설정해 주세요.
-
-바탕화면에 생긴 **Marinara + 기억 서재** 바로가기(또는 `start-memory.bat`)로 켜 주세요. `start.bat`이나 MarinaraLauncher로 켜면 기억 모듈 없이 켜집니다.
-
-**설치 확인** — 마리나라 로그에 아래 줄들이 보이면 성공입니다.
-
-```
-[memory-module] v0.11.12 applied: {{기억}} macro ready
-[memory-module] v0.11.12 applied: reply hook and admin API ready
-```
-
-### 2. 기억 서재 화면 (확장)
-
-마리나라 개인 확장 관리에서 GitHub로 가져오기:
-
-- 저장소 주소: `https://github.com/tlsiddl/marinara-memory-module`
-- 파일: `deliverable/manifest.json`
-
-(또는 [deliverable/memory-library-module.personal-extension.zip](deliverable/memory-library-module.personal-extension.zip)을 받아 가져오기.) **전체 페이지 접근**을 허용하고 켜면 화면 오른쪽 아래에 책 아이콘이 생깁니다. 아이콘은 끌어서 원하는 곳으로 옮길 수 있고(두 번 누르면 처음 자리로), [확장 서랍](https://github.com/boricha417/marinara-extension-drawer)을 쓰시면 서랍 안에 자동으로 담깁니다.
-
-### 3. 처음 설정
+### 처음 설정
 
 1. 기억 서재 → **설정** → **기억 정리에 쓸 연결**을 고르고 저장합니다.
 2. 쓰는 프롬프트 프리셋에 새 섹션(역할: 시스템)을 하나 만들고 내용에 `{{기억}}`을 적습니다. 채팅 기록 바로 위에 두는 것을 추천합니다. **이걸 빠뜨리면 기억이 만들어져도 답변에 들어가지 않습니다.** (아래 '프리셋 예시' 참고)
@@ -134,21 +90,7 @@ irm https://raw.githubusercontent.com/tlsiddl/marinara-memory-module/main/instal
 
 ## 업데이트
 
-설치할 때와 **같은 명령**을 다시 실행하고, 확장 관리에서 기억 서재도 업데이트해 주세요. 기억 데이터는 마리나라 데이터 폴더(`data/memory-module`)에 있어서 업데이트로 지워지지 않습니다.
-
-업데이트는 새 파일을 모두 받아 확인한 뒤에 한꺼번에 바꿉니다. 중간에 받기가 실패하면 기존 버전이 그대로 남고, 바꾸기 전 버전은 `memory-module/.prev`에 보관됩니다.
-
-**이전 버전으로 되돌리기** — 업데이트 뒤 문제가 생기면:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/tlsiddl/marinara-memory-module/main/install.sh | sh -s -- rollback
-```
-
-Windows(PowerShell):
-
-```powershell
-$env:MEMORY_MODULE_ACTION='rollback'; irm https://raw.githubusercontent.com/tlsiddl/marinara-memory-module/main/install.ps1 | iex
-```
+같은 로컬 설치 파일과 함께 제공된 화면 확장을 사용하세요. 서버 버전을 되돌리는 방법은 [사용 안내](MANUAL-KO.md)를 참고하세요.
 
 ## 끄기·지우기
 
@@ -323,3 +265,13 @@ mm report      # 상태와 기억 전체를 한 번에 (홈 폴더의 memory-rep
 
 
 
+
+## 포크 배포 방법
+
+GitHub Actions에서 Release 워크플로를 사용합니다. 포크에서 Actions가 꺼져 있으면 저장소 Actions 탭에서 먼저 활성화하세요.
+
+1. 서버 VERSION, README, MANUAL-KO와 CHANGELOG 첫 항목을 맞추고 `python3 extension/build.py`로 확장을 빌드합니다.
+2. 변경 사항과 생성물을 커밋하고 main에 올리면 테스트와 ZIP 패키징이 실행됩니다.
+3. 해당 커밋에 `vX.Y.Z` 태그를 붙여 푸시하면 Releases에 전체 설치 ZIP, 개인 확장 ZIP, SHA256SUMS가 게시됩니다. 첫 배포는 Actions → Release → Run workflow에서 main을 선택하고 publish를 켜도 됩니다.
+
+설치에는 릴리스의 marinara-memory-module-X.Y.Z.zip을 사용하세요. 개인 확장 ZIP은 전체 설치 ZIP의 deliverable 폴더에도 포함됩니다.

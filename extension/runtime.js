@@ -2,6 +2,7 @@
   'use strict';
   // 기억 서재 (기억 모듈판): a window onto the server-side memory module (/api/memory-module).
   // All memory lives on the server; this only shows it and sends the user's changes back.
+  /*__THREAD_SCENES__*/
   const VERSION = '/*__VERSION__*/';
   const UI_CSS = /*__UI_CSS__*/ '';
   const THEME_CSS = /*__THEME_CSS__*/ '';
@@ -57,7 +58,7 @@
   let storeRoom = '';
   let roomLoadSequence = 0;
   // Tabs that show scenes, facts or links into them (the open-items tab links each item to its scenes).
-  const needsScenes = () => ['scenes', 'search', 'facts', 'ledger', 'promises', 'timeline', 'lines', 'person', 'home'].includes(tab);
+  const needsScenes = () => ['scenes', 'search', 'facts', 'ledger', 'promises', 'timeline', 'lines', 'person', 'notebook', 'home'].includes(tab);
   // The open items carry their evidence quotes (most of the room data): fetched with the scenes, only for the tabs that list them.
   const needsThreads = () => ['scenes', 'search', 'ledger', 'promises', 'timeline', 'person', 'home'].includes(tab);
   let threadsData = null;
@@ -143,7 +144,7 @@
   let theme = 'light';
   /** 'marinara' follows the font set in Marinara; 'own' uses the library's Myeongjo/sans pair. */
   let font = 'marinara';
-  /** A record to jump to after the next render: { kind: 'thread' | 'fact', id }. */
+  /** A record to jump to after the next render: { kind: 'thread' | 'fact' | 'note', id }. */
   let focus = null;
   /** A group story (two or more characters): who-knows-what fields are shown. */
   const group = () => (info?.cast || store?.cast || []).filter((n) => !(store?.personas || info?.personas || []).includes(n)).length >= 2;
@@ -296,7 +297,8 @@
   }
 
   const needsNames = () => ['names', 'life', 'person'].includes(tab);
-  const needsWorld = () => ['world', 'notebook', 'person', 'home'].includes(tab);
+  const needsWorld = () => ['world', 'notebook', 'person', 'home'].includes(tab) || needsSceneNotes();
+  const needsSceneNotes = () => tab === 'scenes' && info?.features?.some(f => f.key === 'notebook' && f.enabled);
   async function loadWorld(id) {
     try {
       const w = await api('GET', `/chats/${encodeURIComponent(id)}/world`);
@@ -469,7 +471,7 @@
     const next = new Map();
     (result?.items || []).forEach((x, i) => { if (pending[i] && x?.en) next.set(pending[i].en, x.en); });
     const swap = (v, key) => {
-      if (key === 'quotes' || key === 'loose') return v;
+      if (key === 'original' || key === 'quotes' || key === 'loose' || ['sceneId','sceneLinks','baseSceneLinks'].includes(key)) return v;
       if (typeof v === 'string') return next.get(v.trim()) ?? v;
       if (Array.isArray(v)) return v.map((x) => swap(x));
       if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x, k)]));
@@ -553,19 +555,29 @@
   }
   const sceneRefs = (...refs) => { const html = refs.filter(Boolean).join(''); return html ? `<div class="record-links">${html}</div>` : ''; };
 
+  const originNumber = t => ThreadScenes.origin(t);
+  let indexedScenes, sceneIndex;
+  function historyIndex() {
+    const scenes = store?.scenes || [];
+    if (indexedScenes !== scenes) {
+      indexedScenes = scenes;
+      sceneIndex = ThreadScenes.index(scenes);
+    }
+    return sceneIndex;
+  }
+  function threadLinks(t) {
+    const idx = historyIndex();
+    return ThreadScenes.resolve(t,idx).map(row => ({
+      ...row, sc:idx.byId.get(row.sceneId), how:ThreadScenes.labels[row.role]
+    }));
+  }
+
   /** Ledger items that started, changed or ended inside a scene. */
   function threadsIn(scene) {
-    const inside = (n) => n != null && scene.start <= n && n <= scene.end;
     const out = [];
     for (const t of threadList()) {
-      const how = inside(t.openedAt?.number)
-        ? '시작'
-        : (t.closed?.evidence || []).some((p) => inside(p.number))
-          ? '끝남'
-          : [...(t.evidence || []), ...(t.clues || [])].some((p) => inside(p.number)) || inside(t.latest?.number)
-            ? '바뀜'
-            : '';
-      if (how) out.push({ t, how });
+      const match = threadLinks(t).find(link => link.sc.id === scene.id);
+      if (match) out.push({ t, how: match.how, note:match.note });
     }
     return out;
   }
@@ -603,7 +615,7 @@
             info = polledInfo;
             if (notebookJobKey(info) !== nbBefore) {
               if (needsWorld()) await loadWorld(room);
-              if (tab === 'notebook' && !editing()) render();
+              if ((tab === 'notebook' || needsSceneNotes()) && !editing()) render();
             }
             if ((wasPreparing || info?.translationPrep?.working) && tab === 'settings' && !editing()) render();
             // New Korean was made in the background (after a run, while the library stayed open): load it.
@@ -655,11 +667,12 @@
   /** Someone is typing in the library: a background check must not redraw the form under them. */
   function editing() {
     const el = root?.activeElement;
-    return Boolean(el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+    return Boolean(root?.querySelector('[data-history] [data-steps], dialog.mm-dialog[open]') || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)));
   }
 
   /** Only the running mark and the status line, leaving the rest of the page as it is. */
   function renderStatus() {
+    saveDock?.status();
     if (!root) return;
     root.querySelector('#panel').classList.toggle('is-running', Boolean(busy || (info && running())));
     root.querySelector('#status').textContent = running() ? '정리 중입니다… 3초마다 새로 확인합니다.' : notice;
@@ -670,7 +683,9 @@
     busy = true;
     lastError = '';
     notice = '';
-    render();
+    const editingForm = options.keepForm && root.querySelector('#content');
+    if (editingForm) { editingForm.inert = true; renderStatus(); }
+    else render();
     try {
       await fn();
       if (done) notice = done;
@@ -683,7 +698,13 @@
       lastError = error?.message || String(error);
     } finally {
       busy = false;
-      render();
+      if (editingForm) editingForm.inert = false;
+      if (editingForm && lastError) {
+        const box = root.querySelector('#error');
+        box.textContent = lastError;
+        box.hidden = false;
+        renderStatus();
+      } else render();
       schedulePoll();
     }
   }
@@ -715,7 +736,7 @@
     if (typeof q.translation === 'string' && q.translation.trim()) text = `${text.trim()} (${q.translation.trim()})`;
     // The language the room's speech marks gave the line (페르소나 말 표시).
     const lang = SPEECH_LANGS[q.lang] ? ` · ${SPEECH_LANGS[q.lang]}로` : '';
-    const who = by ? `${by}${q.to ? ` → ${q.to}${q.toGuess ? '(추정)' : ''}` : ''}` : q.to ? `화자 미확정 → ${q.to}${q.toGuess ? '(추정)' : ''}` : (/^\s*["“'‘「『]/.test(text) ? '대사' : '서술');
+    const who = by ? `${by}${q.to ? ` → ${q.to}${q.toGuess ? '(추정)' : ''}` : ''}` : q.to ? `화자 미확정 → ${q.to}${q.toGuess ? '(추정)' : ''}` : ((q.kind ? q.kind === 'dialogue' : /^\s*["“'‘「『]/.test(text)) ? '대사' : '서술');
     return { who: who + lang, text: text.trim() };
   }
 
@@ -747,7 +768,7 @@
       <p class="hint">내 캐릭터가 표시마다 다른 언어로 말할 때 씁니다. 예를 들어 <b>"…"는 영어, […]는 이탈리아어</b>로 정해 두면 […] 줄도 대사로 저장되고, 기억에는 "(이탈리아어로)"처럼 무슨 언어로 한 말인지 함께 들어갑니다. 대사를 한국어로 적어도 됩니다.</p>
       <p class="hint">나중에 표시의 뜻을 바꿀 때는 지우지 말고 <b>시작 메시지</b>를 그때 번호로 한 새 줄을 더하세요. 그 메시지부터 새 규칙을 쓰고, 그 전 대사는 그때 규칙대로 남습니다. 내 메시지에만 적용되고, 저장하면 이미 저장된 대사도 다음 정리 때 다시 읽어 언어를 붙입니다(모델 호출 없음).</p>
       ${rows || '<p class="hint">아직 없습니다.</p>'}
-      <div class="speech-actions"><button data-act="speechRowAdd">줄 더하기</button><button data-act="speechSave" ${dirty ? '' : 'disabled'}>저장</button>${dirty ? '<small class="hint">저장하지 않은 변경이 있습니다.</small>' : ''}</div>
+      <div class="speech-actions"><button data-act="speechRowAdd">줄 더하기</button><button data-act="speechSave" ${dirty ? '' : 'disabled'}>저장</button><small class="hint" ${dirty ? '' : 'hidden'}>저장하지 않은 변경이 있습니다.</small></div>
     </details>`;
   }
 
@@ -809,7 +830,7 @@
     if (!count) return '';
     const list = loaded || [];
     const wait = loaded ? '' : lazyError('selected') ? `<div class="note">${esc(lazyError('selected'))}</div>` : '<p class="hint">불러오는 중…</p>';
-    return `<div class="paper"><h2>직접 선택한 기억 · ${count}개</h2><p class="hint">채팅에서 선택해 정리한 기억입니다. 관련된 내용이 나오면 원문과 함께 참고합니다.</p>${wait}${list.map(x => `<details><summary>${esc(x.title)}${x.stale ? ' · 원문 변경됨' : ''}</summary><p>${esc(x.summary)}</p>${x.parts.map(p => `<blockquote>${esc(p.text)}</blockquote>`).join('')}<button data-act="deleteSelectedMemory" data-selected-id="${esc(x.id)}">삭제</button></details>`).join('')}</div>`;
+    return `<div class="paper"><h2>직접 선택한 기억 · ${count}개</h2><p class="hint">채팅에서 선택해 정리한 기억입니다. 관련된 내용이 나오면 원문과 함께 참고합니다.</p>${wait}${list.map(x => `<details><summary>${esc(x.title)}${x.stale ? ' · 원문 변경됨' : ''}</summary><p>${esc(x.summary)}</p>${x.parts.map(p => `<blockquote>${esc(p.text)}</blockquote>`).join('')}<button data-act="manualNew" data-kind="selected" data-id="${esc(x.id)}">수정</button><button data-act="deleteSelectedMemory" data-selected-id="${esc(x.id)}">삭제</button></details>`).join('')}</div>`;
   }
 
   function viewHome() {
@@ -903,7 +924,7 @@
         const i = store.scenes.indexOf(s);
         const outside = firstInside == null || s.start < firstInside;
         return `<button class="file-index ${s.id === selectedScene ? 'is-selected' : ''} ${outside ? '' : 'is-current'}" data-scene="${esc(s.id)}">
-          <span class="file-code">${esc(s.id)}<span class="file-range">메시지 ${s.start}~${s.end}</span></span><span class="file-spine">SCENE ${String(i + 1).padStart(3, '0')}</span>
+          <span class="file-code">${esc(s.id)}<span class="file-range">${s.start || s.end ? `메시지 ${s.start}~${s.end}` : "직접 입력"}</span></span><span class="file-spine">SCENE ${String(i + 1).padStart(3, '0')}</span>
           <h3 title="${esc(s.title)}">${esc(shown(s.title))}</h3><span class="barcode"></span>
           <span class="file-foot"><span>${esc((s.time || '').split(/\s+/).slice(0, 2).join(' '))}</span><span>${s.edited ? '고침' : ''}</span></span></button>`;
       })
@@ -943,10 +964,14 @@
     return parts.filter(Boolean).join(' ').replace(/\s+/g, ' ');
   }
 
+  function* sceneQuotes(sc) {
+    for (const e of sc.events || []) yield* e.quotes || [];
+    yield* sc.loose || [];
+  }
   /** Every quoted line of the room, as a record of its own (it opens its scene). */
   function quoteRecords() {
     const out = [];
-    for (const sc of store?.scenes || []) for (const e of sc.events || []) for (const q of e.quotes || []) {
+    for (const sc of store?.scenes || []) for (const q of sceneQuotes(sc)) {
       const l = quoteLine(q);
       // A line with no Korean of its own beside it is found by the library's translation of it.
       const korean = q.translation ? null : ko(q.text);
@@ -993,11 +1018,11 @@
       <div class="paper-toolbar"><h2>${esc(a.id)} · ${esc(a.chapters[0])}~${esc(a.chapters.at(-1))}${a.time ? ` · ${esc(a.time)}` : ''}</h2>${a.edited ? '<span class="pill">직접 고침</span>' : ''}</div>
       <div class="form-grid">
         <label class="full">큰 흐름 제목<input id="aTitle" value="${esc(a.title)}"></label>${trEdit(a.title)}
-        <label class="full">요약<textarea id="aSummary" class="event-field" style="min-height:110px">${esc(a.summary)}</textarea></label>${trEdit(a.summary)}
+        <label class="full">요약<textarea id="aSummary" class="event-field" style="min-height:110px">${esc(a.summary)}</textarea><small data-meter="600">${charInfo(a.summary,600)}</small></label>${trEdit(a.summary)}
         <label class="full">그 시기를 바꾼 일 (한 줄에 하나)<textarea id="aTurns" class="event-field">${esc((a.turns || []).join('\n'))}</textarea></label>
         <label class="full">지금까지 영향을 주는 세부 사항 (한 줄에 하나)<textarea id="aKeep" class="event-field">${esc((a.keep || []).join('\n'))}</textarea></label>
       </div>
-      <div class="buttons editor-actions"><button class="primary" data-act="saveArc">이 큰 흐름 저장</button></div>
+      <div class="buttons editor-actions"><button class="primary" data-act="saveArc">이 큰 흐름 저장</button>${removeButton("arcs",a.id)}</div>
     </div>`;
   }
 
@@ -1006,50 +1031,112 @@
       <div class="paper-toolbar"><h2>${esc(c.id)} · ${esc(c.scenes[0])}~${esc(c.scenes.at(-1))}${c.time ? ` · ${esc(c.time)}` : ''}</h2>${c.edited ? '<span class="pill">직접 고침</span>' : ''}${markButtons(c.id, info?.recallPrefs)}</div>
       <div class="form-grid">
         <label class="full">챕터 제목<input id="cTitle" value="${esc(c.title)}"></label>${trEdit(c.title)}
-        <label class="full">챕터 요약 (기억 칸의 '지난 이야기 흐름'에 들어갑니다)<textarea id="cSummary" class="event-field" style="min-height:120px">${esc(c.summary)}</textarea></label>${trEdit(c.summary)}
+        <label class="full">챕터 요약 (기억 칸의 '지난 이야기 흐름'에 들어갑니다)<textarea id="cSummary" class="event-field" style="min-height:120px">${esc(c.summary)}</textarea><small data-meter="700">${charInfo(c.summary,700)}</small></label>${trEdit(c.summary)}
         <label class="full">전환점 (한 줄에 하나)<textarea id="cTurns" class="event-field">${esc((c.turns || []).join('\n'))}</textarea></label>
         <label class="full">꼭 기억할 세부 사항 (날짜·기한·조건 등, 한 줄에 하나)<textarea id="cKeep" class="event-field">${esc((c.keep || []).join('\n'))}</textarea></label>
       </div>
-      <div class="buttons editor-actions"><button class="primary" data-act="saveChapter">이 챕터 저장</button></div>
+      <div class="buttons editor-actions"><button class="primary" data-act="saveChapter">이 챕터 저장</button>${removeButton("chapters",c.id)}</div>
     </div>`;
+  }
+
+  function quoteEditor(q = {}, index = 'new') {
+    const fresh = index === 'new';
+    const where = fresh ? '새 대사' : q.manualId || q.number == null ? '직접 입력' : `#${q.number}.${q.sentence}${q.manual ? ' · 직접 고침' : ''}`;
+    const kind = q.kind || (fresh || /^\s*["“'‘「『]/.test(q.text) ? 'dialogue' : 'narration');
+    return `<div class="quote-card mm-quote" data-quote="${index}">
+      <div class="mm-quote-head"><small>${esc(where)}${q.lang ? ' · '+esc(SPEECH_LANGS[q.lang] || q.lang) : ''}</small>
+        <button type="button" class="ghost" data-act="removeQuote">대사 삭제</button></div>
+      <div class="mm-quote-fields">
+        <div class="mm-quote-meta"><label>말한 사람<input data-quote-by value="${esc(q.by || '')}" placeholder="선택 사항"></label>
+          <label>들은 사람${q.toGuess ? ' (추정 · 고치면 확정)' : ''}<input data-quote-to value="${esc(q.to || '')}" placeholder="선택 사항"></label>
+          <label>구분<select data-quote-kind>${choices([['dialogue','대사'],['narration','서술']],kind)}</select></label></div>
+        <label>내용<textarea data-quote-text rows="2" placeholder="기억에 남길 내용을 입력하세요">${esc(q.text || '')}</textarea></label>
+        ${q.translation ? '' : trNote(q.text)}
+        <details ${q.translation ? 'open' : ''}><summary>번역문 (선택)</summary>
+          <textarea data-quote-translation aria-label="번역문" rows="2">${esc(q.translation || '')}</textarea></details>
+      </div></div>`;
+  }
+  function quoteGroup(list = [], loose = false) {
+    const ordered = list.map((q,i) => [q,i]).sort(([a],[b]) =>
+      (a.number ?? Infinity) - (b.number ?? Infinity) || (a.sentence ?? 0) - (b.sentence ?? 0));
+    return `<section class="mm-quotes" ${loose ? 'id="looseEditor"' : ''}>
+      <div class="mm-quote-head"><b>${loose ? '연결 미확정 대사' : '사건 대사'}</b>
+        <button type="button" data-act="newQuote">＋ 대사 추가</button></div>
+      ${loose ? '<p class="hint">어느 사건인지 정해지지 않은 대사입니다. 직접 추가하거나 내용을 수정한 대사는 여기에 유지됩니다.</p>' : ''}
+      <div data-quote-list>${ordered.map(([q,i]) => quoteEditor(q,i)).join('')}</div>
+    </section>`;
+  }
+  function editQuote(action, el) {
+    if (action === 'newQuote') {
+      const list = el.closest('.mm-quotes').querySelector('[data-quote-list]');
+      list.insertAdjacentHTML('beforeend',quoteEditor());
+      list.lastElementChild.querySelector('[data-quote-text]').focus();
+      return;
+    }
+    const row = el.closest('[data-quote]');
+    const removed = row.toggleAttribute('data-removed');
+    row.querySelector('.mm-quote-fields').hidden = removed;
+    el.textContent = removed ? '삭제 취소' : '대사 삭제';
+  }
+  function readQuotes(box, originals, group) {
+    // Display order can differ from storage order. Keep the source index even
+    // when an earlier line is removed or its entire event changes position.
+    const rows = [...box.querySelectorAll('[data-quote]:not([data-removed])')];
+    const position = row => row.dataset.quote === 'new' ? Infinity : Number(row.dataset.quote);
+    return rows.sort((a,b) => position(a) - position(b)).map(row => {
+      const i = row.dataset.quote;
+      const q = originals?.[i] || {};
+      const value = key => row.querySelector(`[data-quote-${key}]`).value.trim();
+      const by = value('by') || null, to = value('to') || null;
+      const fields = { text:value('text'), translation:value('translation') || null, by, to };
+      const kind = row.querySelector('[data-quote-kind]');
+      if (i === 'new' || q.kind || !kind.selectedOptions[0].defaultSelected) fields.kind = kind.value;
+      if (i === 'new') return fields;
+      fields.quoteRef = group + ':' + i;
+      if (to !== (q.to || null)) {
+        const { toGuess, ...sure } = q;
+        return { ...sure, ...fields };
+      }
+      return { ...q, ...fields };
+    });
   }
 
   function sceneEditor(s) {
     const personas = info?.personas || [];
     const events = s.events
-      .map((e, i) => `<article data-event="${i}">
+      .map((e, i) => `<article data-event="${i}">${rowTools()}
         <div class="form-grid">
-          <label class="full">사건 (누가 누구에게 무엇을 어떻게)<textarea class="event-field" data-f="text">${esc(e.text)}</textarea></label>${trEdit(e.text)}
+          <label class="full">사건 (누가 누구에게 무엇을 어떻게)<textarea class="event-field" data-f="text">${esc(e.text)}</textarea><small data-meter="500">${charInfo(e.text,500)}</small></label>${trEdit(e.text)}
           <label>작중 시각<input data-f="time" value="${esc(e.time || '')}" placeholder="예: 02:22"></label>
           <label>중요도<select data-f="importance">${Object.entries(IMPORTANCE).map(([k, v]) => `<option value="${k}" ${(e.importance || 'major') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
           <label class="full">계기 (원문에 있을 때만)<input data-f="why" value="${esc(e.why || '')}"></label>${trEdit(e.why)}
         </div>
-        ${e.quotes.map((q, qi) => [q, qi]).sort(([a], [b]) => (a.number ?? 0) - (b.number ?? 0) || (a.sentence ?? 0) - (b.sentence ?? 0)).map(([q, qi]) => { const l = quoteLine(q); return `<div class="quote-card" data-quote="${qi}"><small>${esc(l.who)} · #${q.number}.${q.sentence}</small><blockquote>${esc(l.text)}</blockquote>${q.translation ? '' : trNote(q.text)}<label>말한 사람<input data-quote-by value="${esc(q.by || '')}" placeholder="모르면 비워 두기"></label><label>들은 사람${q.toGuess ? ' (추정 · 고치면 확정)' : ''}<input data-quote-to value="${esc(q.to || '')}" placeholder="모르면 비워 두기"></label></div>`; }).join('')}
+        ${quoteGroup(e.quotes)}
       </article>`)
       .join('');
-    const loose = [...(s.loose || [])].sort((a, b) => (a.number ?? 0) - (b.number ?? 0) || (a.sentence ?? 0) - (b.sentence ?? 0)).map((q) => { const l = quoteLine(q); return `<div class="quote-card loose"><small>${esc(l.who)} · #${q.number}.${q.sentence} · 연결 미확정</small><blockquote>${esc(l.text)}</blockquote>${q.translation ? '' : trNote(q.text)}</div>`; }).join('');
     const recs = s.recollections
       .map((r, i) => {
         const persona = personas.includes(r.who);
-        return `<article data-rec="${i}">
+        return `<article data-rec="${i}">${rowTools()}
           <div class="form-grid">
             <label>인물<input data-f="who" value="${esc(r.who)}"></label>
             <label>기억 정도<select data-f="remembers">${Object.entries(REMEMBERS).map(([k, v]) => `<option value="${k}" ${r.remembers === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
             <label class="full">이유 (잠, 열, 술 등)<input data-f="why" value="${esc(r.why || '')}"></label>
-            ${persona ? '<p class="full hint">사용자 캐릭터는 속마음을 적지 않습니다. 한 말과 행동은 사건에 기록되어 있습니다.</p>' : `<label class="full">그때 (그 인물이 실제로 한 말·행동·느낌)<textarea class="event-field" data-f="text">${esc(r.text || '')}</textarea></label>${trEdit(r.text)}`}
+            ${persona ? '<p class="full hint">사용자 캐릭터는 속마음을 적지 않습니다. 한 말과 행동은 사건에 기록되어 있습니다.</p>' : `<label class="full">그때 (그 인물이 실제로 한 말·행동·느낌)<textarea class="event-field" data-f="text">${esc(r.text || '')}</textarea><small data-meter="300">${charInfo(r.text || '',300)}</small></label>${trEdit(r.text)}`}
             <label class="full">남은 기억 (흐릿하게만 기억할 때)<input data-f="kept" value="${esc(r.kept || '')}"></label>
           </div></article>`;
       })
       .join('');
-    return `<div class="paper" id="sceneEditor" data-id="${esc(s.id)}">
-      <div class="paper-toolbar"><h2>${esc(s.id)} · 메시지 ${s.start}~${s.end}번</h2>${s.edited ? '<span class="pill">직접 고침</span>' : ''}${markButtons(s.id, info?.recallPrefs)}${scenePickerBox(s)}</div>
+    return `<div class="paper" id="sceneEditor" tabindex="-1" data-id="${esc(s.id)}">
+      <div class="paper-toolbar"><h2>${esc(s.id)} · ${s.start || s.end ? `메시지 ${s.start}~${s.end}번` : "직접 입력"}</h2>${s.edited ? '<span class="pill">직접 고침</span>' : ''}${markButtons(s.id, info?.recallPrefs)}${scenePickerBox(s)}</div>
       <div class="form-grid">
         <label class="full">제목<input id="sTitle" value="${esc(s.title)}"></label>${trEdit(s.title)}
         <label>작중 시간<input id="sTime" value="${esc(s.time || '')}"></label>
         <label>장소<input id="sPlace" value="${esc(s.place || '')}"></label>
         <label>날씨<input id="sWeather" value="${esc(s.weather || '')}" placeholder="예: 비, 첫눈 / 모르면 비워 두세요"></label>
-        <label class="full">요약<textarea id="sSummary" style="min-height:110px">${esc(s.summary)}</textarea></label>${trEdit(s.summary)}
-        ${group() ? `<label class="full">그 자리에 있던 사람 (쉼표로 구분 · 없던 인물은 이 장면 일을 모르는 것으로 기억합니다)<input id="sPresent" value="${esc((s.present || []).join(', '))}" placeholder="예: 서아, 도윤"></label>
+        <label class="full">요약<textarea id="sSummary" style="min-height:110px">${esc(s.summary)}</textarea><small data-meter="600">${charInfo(s.summary || '',600)}</small></label>${trEdit(s.summary)}
+        <label class="full">저장할 위치<select id="sPosition">${moveOptions(s.id)}</select></label>
+        ${(group() || !s.start) ? `<label class="full">그 자리에 있던 사람 (쉼표로 구분 · 없던 인물은 이 장면 일을 모르는 것으로 기억합니다)<input id="sPresent" value="${esc((s.present || []).join(', '))}" placeholder="예: 서아, 도윤"></label>
         ${(s.heardLater || []).length ? `<p class="full hint">나중에 들은 사람: ${s.heardLater.map((h) => `${esc(h.who)}${h.from ? `(${esc(h.from)}에게)` : ''}`).join(', ')}</p>` : ''}` : ''}
         ${(s.extras || []).length ? `<p class="full hint">주변 인물: ${s.extras.map(esc).join(', ')}</p>` : ''}
       </div>
@@ -1057,16 +1144,20 @@
       ${(() => {
         const facts = store.facts.filter((f) => f.sceneId === s.id);
         const threads = threadsIn(s);
-        if (!facts.length && !threads.length) return '';
+        const notebook = worldRoom === room && world?.notebook && needsSceneNotes() && !s.ooc;
+        const notes = notebook ? Object.values(world.notes || {}).flat().filter(n => n.sceneId === s.id) : [];
         return `<h3>이 장면과 이어진 기록</h3>
+          <div class="buttons">${manualButton('facts','',s.id)}${manualButton('threads','',s.id)}${notebook ? manualButton('notes','',s.id) : ''}</div>
           <div class="record-list">
-          ${threads.map(({ t, how }) => `<a href="#" class="record-link record-row" data-goto-thread="${esc(t.id)}"><span class="pill ${t.status !== 'open' ? 'neutral' : ''}">${KIND[t.kind] || t.kind}</span><span class="row-main"><b title="${esc(t.title)}">${esc(shown(t.title))}</b><small>${esc(t.id)} · 이 장면에서 ${how}${how === '끝남' && t.closed?.how ? `: ${esc(shown(t.closed.how))}` : how === '바뀜' && t.latest?.text && sceneOf(t.latest.number) === s ? `: ${esc(shown(t.latest.text))}` : ''}${how !== '끝남' && t.status !== 'open' ? ' · 지금은 닫힘' : ''}</small></span><span class="chip-arrow">›</span></a>`).join('')}
+          ${threads.map(({ t, how, note }) => `<a href="#" class="record-link record-row" data-goto-thread="${esc(t.id)}"><span class="pill ${t.status !== 'open' ? 'neutral' : ''}">${t.plan ? '작가 계획' : KIND[t.kind] || t.kind}</span><span class="row-main"><b title="${esc(t.title)}">${esc(shown(t.title))}</b><small>${esc(t.id)} · 이 장면에서 ${how}${note ? ': '+esc(note) : how === '끝남' && t.closed?.how ? `: ${esc(shown(t.closed.how))}` : how === '바뀜' && t.latest?.text && sceneOf(t.latest.number) === s ? `: ${esc(shown(t.latest.text))}` : ''}${how !== '끝남' && t.status !== 'open' ? ' · 지금은 닫힘' : ''}</small></span><span class="chip-arrow">›</span></a>`).join('')}
+          ${notes.map(n => `<a href="#" class="record-link record-row" data-goto-note="${esc(n.id)}"><span class="pill neutral">수첩</span><span class="row-main"><b>${esc(nameShown(n.who))} · ${esc(shown(n.text))}</b></span><span class="chip-arrow">›</span></a>`).join('')}
           ${facts.map((f) => `<a href="#" class="record-link record-row" data-goto-fact="${esc(f.id)}"><span class="pill neutral">사실</span><span class="row-main"><b title="${esc(f.text)}">${f.about ? `${esc(nameShown(f.about))}: ` : ''}${esc(shown(f.text))}</b><small>${esc(f.id)}${f.state ? ` · ${esc(f.sceneId || s.id)} 기준` : ''}</small></span><span class="chip-arrow">›</span></a>`).join('')}
           </div>`;
       })()}
-      <h3>사건</h3><div id="eventEditor">${events || '<p class="hint">사건이 없습니다.</p>'}</div>${loose ? `<h3>연결 미확정 대사</h3><p class="hint">이 장면의 대사지만 어느 사건에 붙을지 확실하지 않아 따로 보관했습니다. 사건을 고쳐 저장하면 다시 맞춰 봅니다.</p>${loose}` : ''}
-      <h3>회상</h3><div id="recEditor">${recs || '<p class="hint">회상이 없습니다.</p>'}</div>
-      <div class="buttons editor-actions"><button class="primary" data-act="saveScene">이 장면 저장</button><small>저장하면 ‘직접 고침’으로 표시되고 다시 정리해도 유지됩니다. 단, 처음부터 다시 정리하거나 그 장면의 메시지가 바뀌면 사라집니다.</small></div>
+      <h3>사건 <button data-act="newEvent">＋ 사건</button></h3><div id="eventEditor">${events || '<p class="hint">사건이 없습니다.</p>'}</div>
+      ${quoteGroup(s.loose,true)}
+      <h3>회상 <button data-act="newRec">＋ 회상</button></h3><div id="recEditor">${recs || '<p class="hint">회상이 없습니다.</p>'}</div>
+      <div class="buttons editor-actions"><button class="primary" data-act="saveScene">이 장면 저장</button>${removeButton("scenes",s.id)}<small>저장하면 ‘직접 고침’으로 표시되고 다시 정리해도 유지됩니다. 단, 처음부터 다시 정리하거나 그 장면의 메시지가 바뀌면 사라집니다.</small></div>
     </div>`;
   }
 
@@ -1075,26 +1166,18 @@
     const s = store.scenes.find((x) => x.id === ed.dataset.id);
     const val = (el, f) => el.querySelector(`[data-f="${f}"]`)?.value ?? null;
     const events = [...ed.querySelectorAll('[data-event]')].map((el) => {
-      const old = s.events[Number(el.dataset.event)];
-      const quotes = old.quotes.map((q, i) => {
-        const input = el.querySelector(`[data-quote="${i}"] [data-quote-to]`);
-        const speaker = el.querySelector(`[data-quote="${i}"] [data-quote-by]`);
-        if (!input) return q;
-        const by = speaker?.value.trim() || null, to = input.value.trim() || null;
-        // A changed speaker or listener is the user's: automatic checks leave it alone from now on.
-        if (to !== (q.to || null)) { const { toGuess, ...sure } = q; return { ...sure, by, to, manual: true }; }
-        return by !== (q.by || null) ? { ...q, by, to, manual: true } : { ...q, by, to };
-      });
+      const old = s.events[Number(el.dataset.event)] || {quotes:[]};
+      const quotes = readQuotes(el,old.quotes,el.dataset.event);
       return { ...old, quotes, text: val(el, 'text'), time: val(el, 'time'), why: val(el, 'why'), importance: val(el, 'importance') };
     });
     const recollections = [...ed.querySelectorAll('[data-rec]')].map((el) => {
-      const old = s.recollections[Number(el.dataset.rec)];
+      const old = s.recollections[Number(el.dataset.rec)] || {};
       const text = el.querySelector('[data-f="text"]') ? val(el, 'text') : old.text;
       return { who: val(el, 'who'), remembers: val(el, 'remembers'), why: val(el, 'why'), text, kept: val(el, 'kept') };
     });
     return {
       id: s.id,
-      body: { title: root.querySelector('#sTitle').value, time: root.querySelector('#sTime').value, place: root.querySelector('#sPlace').value, weather: root.querySelector('#sWeather')?.value ?? '', summary: root.querySelector('#sSummary').value, events, recollections, ...(root.querySelector('#sPresent') ? { present: root.querySelector('#sPresent').value } : {}) },
+      body: { original:s, position:root.querySelector('#sPosition').value, title: root.querySelector('#sTitle').value, time: root.querySelector('#sTime').value, place: root.querySelector('#sPlace').value, weather: root.querySelector('#sWeather')?.value ?? '', summary: root.querySelector('#sSummary').value, events, loose:readQuotes(ed.querySelector('#looseEditor'),s.loose,'loose'), recollections, ...(root.querySelector('#sPresent') ? { present: root.querySelector('#sPresent').value } : {}) },
     };
   }
 
@@ -1124,7 +1207,9 @@
           return `<div class="fact-row" data-fact="${esc(f.id)}"><input type="checkbox" class="pick-fact" data-pick-fact="${esc(f.id)}" ${pickedFacts.has(f.id) ? 'checked' : ''} aria-label="${esc(f.id)} 고르기"><label>${esc(f.id)}${f.unaware?.length ? ` · 모름: ${esc(f.unaware.join('·'))}` : ''}${f.guess?.length ? ` · 짐작만: ${esc(f.guess.join('·'))}` : ''}${f.edited || f.knowSet?.length || f.knownLock ? ' · 직접 고침' : ''}${replaced ? ` · ${esc(f.replacedBy)}로 합쳐짐(기억 칸에서 제외 · 고치려면 ${esc(f.replacedBy)}를 고치세요)` : ''}${superseded.has(f.id) ? ' · 기록 충돌에서 뒤로 물림(기억 칸에서 제외)' : ''}</label>
             ${f.sceneId ? `<p class="record-links">${sceneLink(store.scenes.find((x) => x.id === f.sceneId), '에서 알게 됨')}</p>` : ''}
             ${knowChips(f)}
-            <textarea class="event-field">${esc(f.text)}</textarea>${trEdit(f.text)}
+            <div class="form-grid"><label>대상 인물 또는 주제<input data-f="about" value="${esc(f.about || '')}"></label>
+            <label>연결 장면<select data-f="sceneId" data-scene-pick="fact"><option value="${esc(f.sceneId || '')}">${esc(f.sceneId || '독립된 사실')}</option></select></label></div>
+            <textarea class="event-field">${esc(f.text)}</textarea><small data-meter="1000">${charInfo(f.text,1000)}</small>${trEdit(f.text)}
             ${group() ? `<div class="form-grid"><label>아는 사람 (쉼표로 구분)<input data-f="knownBy" value="${esc((f.knownBy || []).join(', '))}" placeholder="비워 두면 따로 정하지 않음"></label><label>아직 모르는 인물 (쉼표로 구분)<input data-f="unaware" value="${esc((f.unaware || []).join(', '))}" placeholder="모두 알면 비워 두세요"></label><label>짐작만 하는 인물<input data-f="guess" value="${esc((f.guess || []).join(', '))}" placeholder="없으면 비워 두세요"></label></div>` : ''}
             <div class="buttons"><button data-act="saveFact" data-id="${esc(f.id)}">저장</button><button class="ghost" data-act="deleteFact" data-id="${esc(f.id)}">${armed === `fact:${f.id}` ? '한 번 더 누르면 삭제됩니다' : '삭제'}</button>${replaced ? '' : markButtons(f.id, info?.recallPrefs)}</div></div>`;
         })
@@ -1171,34 +1256,119 @@
       <div class="buttons"><input id="oocNumber" type="number" min="1" placeholder="메시지 번호" style="max-width:9rem"><button class="ghost" data-act="oocMark">이 번호를 OOC로</button></div></details>`;
   }
 
+  // Build the dropdowns only for the history being edited, not for every folded item.
+  function historySummary(t) {
+    const links = threadLinks(t);
+    return `<div class="mm-history full" data-history>
+      <div class="mm-history-head"><b>장면 이력 · ${links.length}</b><button type="button" class="ghost" data-history-edit>${links.length ? '이력 편집' : '＋ 장면 연결'}</button></div>
+      ${links.map(({sc,how,note}) => `<div class="mm-history-step">${sceneLink(sc,'에서 '+how)}${note ? `<small>${esc(note)}</small>` : ''}</div>`).join('')}
+    </div>`;
+  }
+
+  function startHistory(box,t,origin = '') {
+    const idx = historyIndex();
+    const base = t ? ThreadScenes.resolve(t,idx) : [];
+    const choicesHtml = choices([['',idx.byId.size ? '장면 선택' : '저장된 장면 없음'],...sceneChoices([...idx.byId.values()])]);
+    box.innerHTML = `<div class="mm-history-head"><b>장면 이력</b>
+      ${t ? '<button type="button" class="ghost" data-chain="undo">편집 취소</button>' : ''}</div>
+      <p class="hint">시작과 끝남은 각각 한 번, 바뀜은 여러 번 추가할 수 있습니다. 끝남을 지정해도 할 일의 열림·닫힘 상태는 유지됩니다.</p>
+      <div data-steps></div>
+      <div class="buttons"><button type="button" data-chain="add" ${idx.byId.size ? '' : 'disabled'}>＋ 장면 추가</button>
+        ${t ? '<button type="button" class="ghost" data-chain="reset">원문 자동 연결 복원</button>' : ''}</div>
+      <small data-chain-status aria-live="polite"></small>`;
+    const steps = box.querySelector('[data-steps]');
+    const status = box.querySelector('[data-chain-status]');
+    const read = () => [...steps.children].map(row => {
+      const note = row.querySelector('[data-chain-note]').value.trim();
+      return {sceneId:row.querySelector('[data-chain-scene]').value,role:row.querySelector('[data-chain-role]').value,...(note ? {note} : {})};
+    });
+    const rowFor = item => {
+      const row = document.createElement('div');
+      row.className = 'mm-chain-row';
+      row.innerHTML = `<select data-chain-role aria-label="단계">${choices(Object.entries(ThreadScenes.labels),item.role)}</select>
+        <select data-chain-scene aria-label="연결 장면">${choicesHtml}</select>
+        <div class="mm-chain-actions"><button type="button" class="ghost" data-chain="up" aria-label="위로 이동">↑</button>
+        <button type="button" class="ghost" data-chain="down" aria-label="아래로 이동">↓</button>
+        <button type="button" class="ghost" data-chain="remove" aria-label="장면 연결 삭제">연결 삭제</button></div>
+        <input data-chain-note aria-label="장면별 메모" maxlength="300" placeholder="이 장면에서 달라진 점 (선택)">`;
+      row.querySelector('[data-chain-scene]').value = item.sceneId;
+      row.querySelector('[data-chain-note]').value = item.note || '';
+      return row;
+    };
+    let reset = false;
+    function update() {
+      for (const row of steps.children) {
+        row.querySelector('[data-chain="up"]').disabled = !row.previousElementSibling;
+        row.querySelector('[data-chain="down"]').disabled = !row.nextElementSibling;
+      }
+      status.textContent = reset ? '저장하면 직접 지정한 연결과 메모를 지우고 원문 이력을 복원합니다.' :
+        steps.children.length ? '저장하면 위에서부터 순서대로 연결됩니다.' : '연결된 장면이 없습니다.';
+    }
+    const changed = () => { reset = false; update(); };
+    box.oninput = changed;
+    box.onchange = changed;
+    box.onclick = e => {
+      const btn = e.target.closest('[data-chain]');
+      if (!btn) return;
+      const row = btn.closest('.mm-chain-row');
+      switch (btn.dataset.chain) {
+        case 'undo': box.outerHTML = historySummary(t); return;
+        case 'reset':
+          steps.replaceChildren(...ThreadScenes.automatic(t,idx,true).map(rowFor));
+          reset = true;
+          return update();
+        case 'add': {
+          const next = rowFor({role:steps.children.length ? 'change' : 'start',sceneId:''});
+          const last = steps.lastElementChild;
+          steps.insertBefore(next,last?.querySelector('[data-chain-role]').value === 'end' ? last : null);
+          next.querySelector('[data-chain-scene]').focus();
+          break;
+        }
+        case 'remove': row.remove(); break;
+        case 'up': if (row.previousElementSibling) steps.insertBefore(row,row.previousElementSibling); break;
+        case 'down': if (row.nextElementSibling) steps.insertBefore(row.nextElementSibling,row); break;
+      }
+      changed();
+    };
+    const initial = t ? base : (origin ? [{sceneId:origin,role:'start'}] : []);
+    steps.replaceChildren(...initial.map(rowFor));
+    if (!initial.length && idx.byId.size) steps.append(rowFor({role:'start',sceneId:''}));
+    update();
+    box.collectLinks = () => {
+      const rows = read();
+      if (reset) return {resetSceneLinks:true,baseSceneLinks:base};
+      if (rows.length === 1 && !rows[0].sceneId && !rows[0].note && !base.length) return {};
+      if (JSON.stringify(rows) === JSON.stringify(base)) return {};
+      return {sceneLinks:rows,...(t ? {baseSceneLinks:base} : {})};
+    };
+  }
+
   function threadRow(t) {
     const who = [t.who, t.toward].filter(Boolean).map(nameShown).join(' → ');
     const when = t.due ? `약속한 때 ${[t.due.date, t.due.time].filter(Boolean).join(' ')}` : t.period ? `기간 ${day(t.period.from)}~${day(t.period.to)}` : '';
     const closed = t.status !== 'open';
-    return `<details class="event-row" data-tid="${esc(t.id)}"><summary><span class="event-no">${esc(t.id)}</span><span class="event-main"><b title="${esc(t.title)}">${esc(shown(t.title))}</b>${t.latest && !closed ? `<small class="thread-now-line">지금: ${esc(shown(t.latest.text))}</small>` : ''}<small>${esc(who)}${when ? ` · ${esc(when)}` : ''}${t.unaware?.length ? ` · 모름: ${esc(t.unaware.map(nameShown).join('·'))}` : ''}${t.guess?.length ? ` · 짐작만: ${esc(t.guess.map(nameShown).join('·'))}` : ''}${closed ? ` · 닫힘: ${esc(shown(t.closed?.how))}` : ''}</small></span><span class="pill ${closed ? 'neutral' : ''}">${t.plan ? '작가 계획' : KIND[t.kind] || t.kind}</span></summary>
+    return `<details class="event-row" data-tid="${esc(t.id)}"><summary><span class="event-no">${esc(t.id)}<br>수정</span><span class="event-main"><b title="${esc(t.title)}">${esc(shown(t.title))}</b>${t.latest && !closed ? `<small class="thread-now-line">지금: ${esc(shown(t.latest.text))}</small>` : ''}<small>${esc(who)}${when ? ` · ${esc(when)}` : ''}${t.unaware?.length ? ` · 모름: ${esc(t.unaware.map(nameShown).join('·'))}` : ''}${t.guess?.length ? ` · 짐작만: ${esc(t.guess.map(nameShown).join('·'))}` : ''}${closed ? ` · 닫힘: ${esc(shown(t.closed?.how))}` : ''}</small></span><span class="pill ${closed ? 'neutral' : ''}">${t.plan ? '작가 계획' : KIND[t.kind] || t.kind}</span></summary>
       <div class="event-body">
         ${t.latest ? `<p class="thread-now"><small>지금${t.latest.at ? ` · ${esc(t.latest.at)}` : ''}</small><br><b>${esc(shown(t.latest.text))}</b></p>` : ''}
         <div class="form-grid" data-thread="${esc(t.id)}">
+          ${t.plan ? '' : `<label>종류<select data-f="kind">${choices(Object.entries(KIND),t.kind)}</select></label>`}
+          ${!t.plan && (t.kind === 'state' || t.period) ? `<label>기간 시작일<input data-f="periodFrom" value="${esc(t.period?.from || '')}"></label><label>기간 종료일<input data-f="periodTo" value="${esc(t.period?.to || '')}"></label>` : ''}
+          <label>시작<input data-f="since" value="${esc(t.since || '')}"></label>
+          ${t.kind === 'emotion' ? `<label>원인<input data-f="cause" value="${esc(t.cause || '')}"></label>` : ''}
           <label class="full">제목<input data-f="title" value="${esc(t.title)}"></label>${trEdit(t.title)}
           ${t.plan ? '' : `<label>누구의 일 (여럿이면 쉼표)<input data-f="who" value="${esc(String(t.who || '').split('·').join(', '))}"></label><label>누구에게 (여럿이면 쉼표)<input data-f="toward" value="${esc(String(t.toward || '').split('·').join(', '))}" placeholder="없으면 비워 두세요"></label>`}
-          <label class="full">설명<textarea class="event-field" data-f="detail">${esc(t.detail || '')}</textarea></label>${trEdit(t.detail)}
+          <label class="full">설명<textarea class="event-field" data-f="detail">${esc(t.detail || '')}</textarea><small data-meter="300">${charInfo(t.detail || '',300)}</small></label>${trEdit(t.detail)}
           ${t.plan ? '' : `<label class="full">지금 상태 (비우면 그대로)<input data-f="latest" value="${esc(t.latest?.text || '')}"></label>${t.latest?.text ? trEdit(t.latest.text) : ''}`}
           ${t.plan ? `<label class="full">감추는 것 (답 없이 · 답변에 기본으로 들어가는 줄)<input data-f="mystery" value="${esc(t.mystery || '')}" placeholder="다음 장부 정리 때 저절로 적힙니다"></label>` : ''}
           ${t.kind === 'emotion' ? `<label class="full">풀리려면<input data-f="need" value="${esc(t.need || '')}"></label>${trEdit(t.need)}` : ''}
           ${['promise', 'pending'].includes(t.kind) ? `<label>기한 날짜 (작중)<input data-f="dueDate" value="${esc(t.due?.date || '')}" placeholder="예: 24-10-20 / 비우면 기한 없음"></label><label>기한 시각<input data-f="dueTime" value="${esc(t.due?.time || '')}" placeholder="예: 17:00"></label>` : ''}
           ${group() ? `<label>아직 모르는 인물 (쉼표로 구분)<input data-f="unaware" value="${esc((t.unaware || []).join(', '))}" placeholder="모두 알면 비워 두세요"></label><label>짐작만 하는 인물<input data-f="guess" value="${esc((t.guess || []).join(', '))}" placeholder="없으면 비워 두세요"></label>` : ''}
         </div>
-        ${(() => {
-          const start = sceneOf(t.openedAt?.number);
-          const latest = sceneOf(t.latest?.number);
-          const end = sceneOf(t.closed?.evidence?.[0]?.number);
-          const links = [start && sceneLink(start, '에서 시작'), latest && latest !== start && sceneLink(latest, '에서 바뀜'), end && sceneLink(end, '에서 끝남')].filter(Boolean);
-          return links.length ? `<p class="record-links">${links.join('')}</p>` : '';
-        })()}
+        ${historySummary(t)}
         ${t.cause ? `<p><small>원인</small><br>${esc(shown(t.cause))}</p>` : ''}
 
         ${t.evidence?.[0] ? `<div class="quote-card"><small>처음 원문 · #${t.evidence[0].number}</small><blockquote>${esc(quoteLine(t.evidence[0]).text)}</blockquote></div>` : ''}
-        <div class="buttons"><button data-act="editThread" data-id="${esc(t.id)}">고친 내용 저장</button>${closed ? `<button data-act="reopen" data-id="${esc(t.id)}">다시 열기</button>` : `<button data-act="closeThread" data-id="${esc(t.id)}">${armed === `close:${t.id}` ? '한 번 더 누르면 닫힙니다' : '끝난 일로 닫기'}</button>`}${closed ? '' : markButtons(t.id, info?.recallPrefs)}</div>
+        <div class="buttons"><button data-act="editThread" data-id="${esc(t.id)}">고친 내용 저장</button>${removeButton('threads',t.id)}${closed ? `<button data-act="reopen" data-id="${esc(t.id)}">다시 열기</button>` : `<button data-act="closeThread" data-id="${esc(t.id)}">${armed === `close:${t.id}` ? '한 번 더 누르면 닫힙니다' : '끝난 일로 닫기'}</button>`}${closed ? '' : markButtons(t.id, info?.recallPrefs)}</div>
       </div></details>`;
   }
 
@@ -1495,6 +1665,7 @@
     const KIND = { about: '대하는 법', heart: '속마음·다짐' };
     const note = (n) => `<div class="notebook-note" data-note="${esc(n.id)}">
         <div class="notebook-head"><span class="pill ${n.kind === 'heart' ? '' : 'neutral'}">${KIND[n.kind] || n.kind}</span>${n.about ? `<small>${esc(nameShown(n.about))}에 대해</small>` : ''}${n.edited ? '<small>직접 고침</small>' : ''}${sceneRefs(sceneRef(n.sceneId, '', titles))}</div>
+        <label>연결 장면<select data-f="sceneId" data-scene-pick="note"><option value="${esc(n.sceneId)}">${esc(n.sceneId)}</option></select></label>
         <label class="world-field"><span>상황</span><input data-note-when="${esc(n.id)}" value="${esc(n.when || '')}" placeholder="그때 무슨 일이 있었는지 (비어 있으면 다시 받기로 채워짐)" aria-label="${esc(n.who)}의 메모 상황"></label>${n.when ? trEdit(n.when) : ''}
         <textarea class="event-field" data-note-text="${esc(n.id)}" aria-label="${esc(n.who)}의 메모">${esc(n.text)}</textarea>${trEdit(n.text)}
         <div class="buttons"><button data-act="noteSave" data-id="${esc(n.id)}">고친 내용 저장</button><button class="ghost ${n.star ? 'mark-button is-on' : ''}" data-act="${n.star ? 'noteUnstar' : 'noteStar'}" data-id="${esc(n.id)}">${n.star ? '★ 중요' : '☆ 중요로 표시'}</button><button class="ghost" data-act="noteDelete" data-id="${esc(n.id)}">${armedNow === `noteDelete:${n.id}` ? '한 번 더 누르면 지웁니다' : '지우기'}</button></div>
@@ -1604,7 +1775,7 @@
       ${applied}${suggestions}
       ${t.items.length ? t.items.map(card).join('') : '<p class="hint">아직 없습니다.</p>'}
       <datalist id="trackerPeople">${(t.people || []).map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
-      ${trackerForm(t)}</div>`;
+      <div class="tracker-form">${trackerForm(t)}</div></div>`;
   }
 
   /** On a scene card: "이 장면부터" starts a tracker on the scene's story date (disabled when the scene has none). */
@@ -2173,7 +2344,7 @@
   /* ---------- 이야기: 시간순 · 줄기 ---------- */
 
   /** The story's date at the start of a scene's time ("25-07-18 (금)"), or '' when the scene has none. */
-  const dayOfScene = (sc) => String(sc?.time || '').match(/^\s*\d{2,4}-\d{1,2}-\d{1,2}(?:\s*\([^)]*\))?/)?.[0]?.trim() || '';
+  const dayOfScene = (sc) => String(sc?.time || '').match(/^\s*\d{1,4}\s*[-.\/년]\s*\d{1,2}\s*[-.\/월]\s*\d{1,2}일?(?:\s*\([^)]*\))?/)?.[0]?.trim() || '';
   const lineKey = (name) => String(name || '').toLowerCase().replace(/[\s"'“”‘’「」『』.,!?·~\-_()]/g, '');
   /** The room's story lines, folded from the scenes as the module does: { name, scenes: [ids], now, nowScene }. */
   function storyLines() {
@@ -2194,12 +2365,16 @@
   }
   /** How what began in a scene went on (from the open items): ended, or where it stands now. */
   function afterOf(sc) {
-    const inside = (n) => typeof n === 'number' && sc.start <= n && n <= sc.end;
     const out = [];
     for (const t of threadList()) {
-      if (t.plan || t.mergedInto || !inside(t.openedAt?.number ?? t.evidence?.[0]?.number)) continue;
-      if (t.status !== 'open' && t.closed?.how && !/에 합침/.test(t.closed.how)) out.push({ t, text: shown(t.closed.how), end: sceneOf(t.closed?.at?.number ?? t.closed?.evidence?.[0]?.number) });
-      else if (t.status === 'open' && t.latest?.text && (t.latest.number ?? 0) > sc.end) out.push({ t, text: shown(t.latest.text), now: true, end: sceneOf(t.latest.number) });
+      if (t.plan || t.mergedInto) continue;
+      const n = originNumber(t);
+      const chain = Array.isArray(t.sceneLinks) ? threadLinks(t) : null;
+      const linked = chain ? chain.some(r => r.sc === sc && r.role !== 'end')
+        : t.sceneId !== undefined ? t.sceneId === sc.id : n != null && sc.start <= n && n <= sc.end;
+      if (!linked) continue;
+      if (t.status !== 'open' && t.closed?.how && !/에 합침/.test(t.closed.how)) out.push({ t, text: shown(t.closed.how), end: chain ? chain.find(r=>r.role==='end')?.sc : sceneOf(t.closed?.at?.number ?? t.closed?.evidence?.[0]?.number) });
+      else if (t.status === 'open' && t.latest?.text && ((t.latest.number ?? 0) > sc.end || ((t.sceneId || chain) && t.latest.by === 'hand'))) out.push({ t, text: shown(t.latest.text), now: true, end: chain ? chain.findLast(r=>r.role==='change')?.sc : sceneOf(t.latest.number) });
     }
     return out.slice(0, 3);
   }
@@ -2212,11 +2387,19 @@
     const chapterOf = new Map();
     for (const c of store.chapters || []) for (const id of c.scenes || []) chapterOf.set(id, c);
     const lines = storyLines();
-    const days = [];
+    const days = [], byDay = new Map();
     for (const sc of scenes) {
       const d = dayOfScene(sc) || '날짜 모름';
-      if (!days.length || days.at(-1).day !== d) days.push({ day: d, list: [] });
-      days.at(-1).list.push(sc);
+      const ymd = storyYmd(d);
+      const key = ymd ? [ymd.y,ymd.m,ymd.d].join('-') : d;
+      if (!byDay.has(key)) {
+        const group = {day:d,list:[]};
+        days.push(group);
+        byDay.set(key,group);
+      }
+      const group = byDay.get(key);
+      if (d === tlDay) group.day = d;
+      group.list.push(sc);
     }
     let lastChapter = null;
     const card = (sc) => {
@@ -2230,6 +2413,7 @@
       return `${chapterHead}<div class="tl-scene" data-tl="sc-${esc(sc.id)}">
         <div class="tl-head">${sceneLink(sc)}<small>${esc([time, sc.place].filter(Boolean).join(' · '))}</small>${star ? '<span class="pill">★ 결정적</span>' : ''}${elsewhereNote(sc)}</div>
         <p>${esc(shown(sc.summary))}</p>
+        <div class="buttons"><button data-act="editSceneHere" data-id="${esc(sc.id)}">수정</button><button data-act="manualNew" data-kind="move" data-id="${esc(sc.id)}">순서 변경</button>${removeButton('scenes',sc.id)}</div>
         ${after.map((a) => `<p class="tl-after"><small>${a.now ? '지금' : '그 뒤'}</small> ${esc(shown(a.t.title))} — ${esc(a.text)}${a.end && a.end.id !== sc.id ? ` ${sceneLink(a.end)}` : ''}</p>`).join('')}
         ${own.length ? `<p class="tl-lines">${own.map((l) => `<span class="pill neutral">줄기 · ${esc(l.name)}</span>`).join(' ')}</p>` : ''}
       </div>`;
@@ -2270,10 +2454,13 @@
   };
   /** "25-07-18 (금)" → { y: 2025, m: 7, d: 18 }, or null. */
   const storyYmd = (day) => {
-    const m = String(day || '').match(/^(\d{2,4})-(\d{1,2})-(\d{1,2})/);
+    const m = String(day || '').match(/^(\d{1,4})\s*[-.\/년]\s*(\d{1,2})\s*[-.\/월]\s*(\d{1,2})/);
     if (!m) return null;
     const y = Number(m[1]);
-    return { y: y < 100 ? 2000 + y : y, m: Number(m[2]), d: Number(m[3]) };
+    const year = m[1].length === 2 ? 2000 + y : y;
+    const month = +m[2], d = +m[3];
+    if (!month || month > 12 || !d || d > new Date(year,month,0).getDate()) return null;
+    return { y:year, m:month, d };
   };
   /**
    * A month calendar of the story's days: a day that has scenes is a button (with how many), the day shown is marked,
@@ -2318,7 +2505,7 @@
         <details><summary class="hint">고치기</summary><div class="form-grid">
           <label class="full">줄기 이름 (이 줄기가 붙은 장면 모두 바뀜)<input data-line-name value="${esc(l.name)}" maxlength="30"></label>${trEdit(l.name)}
           <label class="full">지금 어디까지 왔는지<textarea class="event-field" data-line-now>${esc(l.now || '')}</textarea></label>${trEdit(l.now)}
-        </div><div class="buttons"><button data-act="editLine">저장</button></div></details>
+        </div><div class="buttons"><button data-act="editLine">저장</button>${removeButton("lines",l.name)}</div></details>
       </div>`).join('') : `<div class="empty">${icon('folder')}아직 줄기가 없습니다. 0.30.0부터 새로 정리되는 장면에 줄기가 붙습니다(이미 정리된 장면은 다시 정리하면 붙습니다).</div>`}`;
   }
 
@@ -2328,6 +2515,7 @@
   function personNames() {
     const set = new Set([...(store?.cast || info?.cast || []), ...(store?.personas || info?.personas || [])]);
     for (const c of world?.cards || []) set.add(c.name);
+    for (const who of Object.keys(world?.notes || {})) set.add(who);
     for (const f of store?.facts || []) if (f.about) set.add(f.about);
     return [...set].filter(Boolean);
   }
@@ -2349,7 +2537,7 @@
     const items = threadList().filter((t) => t.status === 'open' && !t.plan && [t.who, t.toward].some((n) => n && String(n).includes(p)));
     const scenes = (store.scenes || []).filter((x) => !x.ooc && (x.present || []).includes(p));
     const quotes = [];
-    for (const sc of [...(store.scenes || [])].reverse()) for (const e of sc.events || []) for (const q of e.quotes || []) if ((q.by === p || q.to === p) && quotes.length < 12) quotes.push({ sc, q });
+    for (const sc of [...(store.scenes || [])].reverse()) for (const q of sceneQuotes(sc)) if ((q.by === p || q.to === p) && quotes.length < 12) quotes.push({ sc, q });
     // As on the names tab: a foreign term and its Korean translation are one "원어(번역)", the Korean half not again.
     const allCalls = names?.address?.entries || [];
     const callLabel = (e) => { const t = allCalls.find((x) => x.id === e.pairWith); return t ? `${e.term}(${t.term})` : e.term; };
@@ -2368,9 +2556,9 @@
         })()}
         <div class="buttons"><button class="ghost" data-tab="world">상태 고치기</button><button class="ghost" data-tab="names">이름·호칭 고치기</button></div>
       </div>
-      ${section('facts', '알게 된 사실', facts.length, facts.length ? facts.map((f) => `<p class="person-row">${esc(shown(f.text))}${f.state ? ` <small>(${esc(f.sceneId || '')} 기준)</small>` : ''} <a href="#" class="record-link chip" data-goto-fact="${esc(f.id)}"><span class="chip-id">${esc(f.id)}</span></a></p>`).join('') : '<p class="hint">없습니다.</p>', true)}
+      ${section('facts', '알게 된 사실', facts.length, facts.length ? facts.map((f) => `<p class="person-row">${esc(shown(f.text))}${f.state && f.sceneId ? ` <small>(${esc(f.sceneId)} 기준)</small>` : ''} ${f.sceneId ? sceneRef(f.sceneId) : ''} <a href="#" class="record-link chip" data-goto-fact="${esc(f.id)}"><span class="chip-id">${esc(f.id)} 수정</span></a></p>`).join('') : '<p class="hint">없습니다.</p>', true)}
       ${section('notes', '수첩 (본인만 아는 다짐)', notes.length, notes.length ? notes.map((n) => `<p class="person-row">${n.star ? '★ ' : ''}${n.when ? `<small>(${esc(shown(n.when))})</small> ` : ''}${esc(shown(n.text))}</p>`).join('') + '<div class="buttons"><button class="ghost" data-tab="notebook">수첩에서 고치기</button></div>' : '<p class="hint">없습니다.</p>')}
-      ${section('items', '이 사람의 끝나지 않은 일', items.length, items.length ? items.map((t) => `<p class="person-row"><span class="pill ${t.kind === 'promise' ? '' : 'neutral'}">${esc(KIND[t.kind] || t.kind)}</span> ${esc(shown(t.title))} <a href="#" class="record-link chip" data-goto-thread="${esc(t.id)}"><span class="chip-id">${esc(t.id)}</span></a></p>`).join('') : '<p class="hint">없습니다.</p>', items.length > 0)}
+      ${section('items', '이 사람의 끝나지 않은 일', items.length, items.length ? items.map((t) => `<p class="person-row"><span class="pill ${t.kind === 'promise' ? '' : 'neutral'}">${esc(KIND[t.kind] || t.kind)}</span> ${esc(shown(t.title))} ${threadLinks(t).map(x=>sceneLink(x.sc,'에서 '+x.how)).join('')} <a href="#" class="record-link chip" data-goto-thread="${esc(t.id)}"><span class="chip-id">${esc(t.id)}</span></a></p>`).join('') : '<p class="hint">없습니다.</p>', items.length > 0)}
       ${section('scenes', '함께한 장면', scenes.length, scenes.length ? `<div class="record-links">${scenes.slice(-30).map((x) => sceneLink(x)).join('')}</div>` : '<p class="hint">없습니다.</p>')}
       ${section('quotes', '주고받은 대사 (최근 12개)', quotes.length, quotes.length ? quotes.map(({ sc, q }) => { const l = quoteLine(q); return `<div class="quote-card"><small>${esc(sc.id)} · ${esc(l.who)}</small><blockquote>${esc(l.text)}</blockquote></div>`; }).join('') : '<p class="hint">없습니다.</p>')}</div>`;
   }
@@ -2434,7 +2622,7 @@
         ${!now && !facts.length && !notes.length ? '<p class="hint">이 방의 기억에 아직 이 사람의 상태 · 사실 · 수첩이 없습니다.</p>' : ''}`;
     const open = p === selectedPerson;
     return `<div class="world-card person-card${open ? ' is-open' : ''}"><h3>${esc(nameShown(p))}${pill ? ` <span class="pill">${esc(clipText(pill, 16))}</span>` : ''}
-        <button class="ghost person-more" data-act="selectPerson" data-id="${esc(open ? '' : p)}" aria-expanded="${open}">${open ? '접기' : '자세히'}</button></h3>${wa}${mem}${open ? personDetail(p) : ''}</div>`;
+        <button class="ghost person-more" data-act="selectPerson" data-id="${esc(open ? '' : p)}" aria-expanded="${open}">${open ? '접기' : '자세히'}</button></h3>${wa}${mem}${open ? `<div class="buttons">${manualButton('facts',p)}${manualButton('threads',p)}${world?.notebook ? manualButton('notes',p) : ''}</div>` + personDetail(p) : ''}</div>`;
   }
   const clipText = (t, n) => { const s = String(t || ''); return s.length > n ? `${s.slice(0, n)}…` : s; };
 
@@ -2491,6 +2679,9 @@
    * one-click bulk delete, close or undo can never reach the same ids in another room.
    */
   function resetRoomUi() {
+    quickDraft = '';
+    selectedScene = selectedArc = '';
+    selectedGroup = focus = null;
     pickedFacts.clear();
     pickedThreads.clear();
     actionLog.length = 0;
@@ -2583,8 +2774,254 @@
   /** The screens of the current tab, as a row of chips under the panel's top (nothing for a one-screen tab). */
   function subTabs() {
     const views = groupOf(tab)[3];
-    if (views.length < 2) return '';
-    return `<div class="subtabs" role="tablist">${views.map((v) => `<button class="subtab ${v === tab ? 'selected' : ''}" role="tab" aria-selected="${v === tab}" data-tab="${v}">${esc(SUBTAB[v] || v)}</button>`).join('')}</div>`;
+    if (views.length < 2) return manualTools();
+    return `<div class="subtabs" role="tablist">${views.map((v) => `<button class="subtab ${v === tab ? 'selected' : ''}" role="tab" aria-selected="${v === tab}" data-tab="${v}">${esc(SUBTAB[v] || v)}</button>`).join('')}</div>` + manualTools();
+  }
+
+  // The editor replaces #content on each click. Preserve the two independent shelves,
+  // including when the user has deliberately scrolled away from the selected chip.
+  function shelfPositions(content) {
+    const saved = new Map();
+    for (const bar of content.querySelectorAll?.('.chapter-bar') || []) {
+      if (bar.dataset.room === room) saved.set(bar.classList.contains('arc-bar'), {
+        left: bar.scrollLeft, selected: bar.querySelector('.is-selected')?.getAttribute(bar.classList.contains('arc-bar') ? 'data-arc' : 'data-group')
+      });
+    }
+    return saved;
+  }
+  function restoreShelves(content, saved) {
+    for (const bar of content.querySelectorAll?.('.chapter-bar') || []) {
+      bar.dataset.room = room;
+      const old = saved.get(bar.classList.contains('arc-bar'));
+      if (old) bar.scrollLeft = old.left;
+      const chip = bar.querySelector('.is-selected');
+      if (!chip || (old && old.selected === chip.getAttribute(bar.classList.contains('arc-bar') ? 'data-arc' : 'data-group'))) continue;
+      const box = bar.getBoundingClientRect(), item = chip.getBoundingClientRect();
+      if (item.left < box.left || item.right > box.right)
+        bar.scrollLeft += (item.left + item.right - box.left - box.right) / 2;
+    }
+  }
+
+  // Keep a single proxy outside the scroll area. The original button retains
+  // its form, validation, translation preview and server action.
+  const editorActions = {
+    saveScene: ['#sceneEditor', '장면'],
+    saveChapter: ['#chapterEditor', '챕터'],
+    saveArc: ['#arcEditor', '큰 흐름'],
+    editLine: ['[data-line] details', '줄기'],
+    setupSave: ['#content', '배경·규칙'],
+    saveFact: ['[data-fact]', '사실'],
+    noteSave: ['[data-note]', '수첩'],
+    editThread: ['details[data-tid]', '할 일'],
+    saveRoutine: ['[data-rkey]', '생활 기록'],
+    addRoutine: ['[data-rkey]', '생활 기록', '추가'],
+    routinePeopleSave: ['[data-list="routinePeople"]', '기록할 인물'],
+    trackerSave: ['.tracker-form', '트래커'],
+    scenePickApply: ['.note', '트래커', '적용'],
+    trackerAddStart: ['.routine-row', '시작일', '추가'],
+    addressSave: ['.address-form', '호칭'],
+    stateAdd: ['.routine-row', '인물', '추가'],
+    placeAdd: ['.routine-row', '장소', '추가'],
+    keepAdd: ['.routine-row', '물건', '추가'],
+    aliasAdd: ['.routine-row', '별칭', '추가'],
+    aliasPreview: ['.routine-row', '별칭', '미리 보기'],
+    groupPreview: ['.paper', '이름 묶기', '미리 보기'],
+    namePreview: ['.paper', '이름 변경', '미리 보기'],
+    dateFixAdd: ['.paper', '작중 날짜', '적용'],
+    saveOrganizePreferences: ['.paper', '정리 방식'],
+    saveSettings: ['.paper', '공통 설정'],
+    saveLanguage: ['.paper', '기억 언어'],
+    speechSave: ['[data-list="speechMarks"]', '말 표시'],
+    saveEmbedding: ['.paper', '임베딩', '저장·연결 확인'],
+  };
+  const archiveActions = {
+    save: ['#entityForm', '세계관'],
+    'save-world': ['form', '세계관 설정'],
+    'save-auto': ['form', '자동 반영'],
+    'create-world': ['form', '세계관', '만들기'],
+    'score-add': ['form', '점수', '기록'],
+    'cell-save': ['.tt-form', '시간표'],
+    'cal-add': ['.cal-form', '일정', '추가'],
+    'rel-add': ['.rel-row.add', '관계', '추가'],
+    'member-add': ['.roster-add', '명단', '추가'],
+    'applies-set': ['.roster-add', '적용 대상', '설정'],
+    'room-set': ['.roster-add', '지내는 곳', '설정'],
+    'base-set': ['.roster-add', '본거지', '설정'],
+  };
+
+  // Only intercept the exact shortcut inside this shadow root. Enter must
+  // still commit IME text, and a held key must not submit another form.
+  function isSaveKey(e) {
+    if (e.defaultPrevented || e.key !== 'Enter' || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey
+      || e.isComposing || e.keyCode === 229) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return !e.repeat;
+  }
+
+  let saveDock;
+  function setupSaveDock() {
+    const button = root.querySelector('#floatingSave');
+    if (!button?.ownerDocument) return;
+    const content = root.querySelector('#content');
+    const label = button.querySelector('span');
+    const verb = button.querySelector('b');
+    let active, page, surface, archive, observer, requested;
+    let owners = new WeakMap();
+    let expanded = new WeakSet();
+
+    function available(entry) {
+      return entry && surface.contains(entry.source) && !entry.source.closest('[hidden],details:not([open])')
+        && !(entry.action === 'save' && entry.scope.querySelector('[data-act="back-save"]'));
+    }
+    function show(entry) {
+      if (!available(entry)) entry = null;
+      if (active !== entry) {
+        active?.scope.classList.remove('mm-editing');
+        active = entry;
+        if (entry && entry.scope !== content) entry.scope.classList.add('mm-editing');
+      }
+      button.hidden = !entry;
+      if (!entry) return;
+      button.disabled = busy || entry.source.disabled || !!entry.source.closest('[inert]');
+      if (label.textContent !== entry.name) label.textContent = entry.name;
+      if (verb.textContent !== entry.verb) verb.textContent = entry.verb;
+      const action = entry.name + ' ' + entry.verb;
+      button.title = action + (entry.saveKey ? ' (Ctrl+Enter)' : '');
+      button.setAttribute('aria-label',action);
+      if (entry.saveKey) button.setAttribute('aria-keyshortcuts','Control+Enter');
+      else button.removeAttribute('aria-keyshortcuts');
+    }
+    function owner(node) {
+      for (; node; node = node.parentElement) {
+        if (owners.has(node)) return owners.get(node);
+        if (node === surface) break;
+      }
+    }
+    function track(node) {
+      const select = e => {
+        if (node !== surface) return;
+        const field = e.target;
+        if (field.closest('summary')) return; // native toggle follows the click
+        if (field.closest('[data-pick-fact],[data-pick-thread],#setRoomWriteLang,[data-tk-start]')) return show(null);
+        const entry = owner(field);
+        // Non-interactive text and whitespace otherwise drop focus to the page.
+        if (e.type === 'click' && entry?.action === 'saveScene' && !field.closest('button,input,select,textarea,label,a,summary')) {
+          entry.scope.focus({preventScroll:true});
+        }
+        if (entry || field.closest('input,select,textarea,button,.paper,.world-card')) show(entry);
+      };
+      for (const name of ['focusin','click','input','change']) node.addEventListener(name,select,true);
+      node.addEventListener('toggle', e => {
+        const box = e.target;
+        if (node !== surface || box.tagName !== 'DETAILS') return;
+        if (!box.open) {
+          expanded.delete(box);
+          if (active && box.contains(active.source)) show(null);
+          return;
+        }
+        // Restoring open folds after a render must not select the last row.
+        if (expanded.has(box)) return;
+        expanded.add(box);
+        const items = box.querySelectorAll('[data-note]');
+        show(owner(box) || (items.length === 1 && owner(items[0])));
+      },true);
+    }
+    track(content);
+    // Capture before a modal stops propagation. The archive has a second
+    // shadow root, so use the original field rather than the retargeted host.
+    root.addEventListener('keydown', e => {
+      if (!open || !isSaveKey(e) || busy) return;
+      const field = e.composedPath()[0];
+      const editing = field.matches('textarea,input:not([type="file"]),select') && !field.readOnly && !field.disabled;
+      const dialog = root.querySelector('.mm-dialog[open]');
+      if (dialog) {
+        const submit = dialog.querySelector('button[type="submit"]');
+        if (dialog.contains(field) && (editing || field === submit) && !submit.disabled) submit.click();
+        return;
+      }
+      if (!active?.saveKey || !available(active) || button.hidden || button.disabled) return;
+      const scene = active.action === 'saveScene' && owner(field) === active &&
+        (field === active.scope || field.matches('.mm-quote summary,[data-act="removeQuote"],[data-act="rowUp"],[data-act="rowDown"]'));
+      if (scene || field === button || field === active.source || (editing && owner(field) === active)) button.click();
+    },true);
+    root.addEventListener('click', e => {
+      const el = e.target.closest('button,[data-goto-scene],[data-goto-arc],[data-goto-chapter]');
+      if (!el || busy) return;
+      const d = el.dataset;
+      requested = d.scene || d.gotoScene ? 'saveScene' : d.arc || d.gotoArc ? 'saveArc'
+        : d.group !== undefined || d.gotoChapter ? 'saveChapter'
+        : ({ editSceneHere:'saveScene', trackerEdit:'trackerSave', trackerNew:'trackerSave',
+          addressEdit:'addressSave', scenePickOpen:'scenePickApply' })[d.act];
+    },true);
+    button.onclick = e => {
+      e.stopPropagation();
+      show(active);
+      if (active && !button.disabled) active.source.click();
+    };
+
+    function refresh(focusedScene) {
+      const world = !root.querySelector('#worldMount').hidden;
+      if (world && !archive) {
+        archive = worldTab.instance?.host?.shadowRoot?.querySelector('main');
+        if (archive) {
+          track(archive);
+          observer = new MutationObserver(changes => {
+            if (surface !== archive) return;
+            if (changes.some(c => c.target === archive)) refresh();
+            else show(active);
+          });
+          observer.observe(archive, { childList:true, subtree:true, attributeFilter:['disabled'] });
+        }
+      }
+      surface = world ? archive : content;
+      const here = JSON.stringify([room,tab]);
+      const previous = page === here && active?.key;
+      page = here;
+      owners = new WeakMap();
+      expanded = new WeakSet(surface?.querySelectorAll('details[open]'));
+      const entries = [];
+      const actions = world ? archiveActions : editorActions;
+      for (const source of surface?.querySelectorAll('button[data-act]') || []) {
+        const action = source.dataset.act;
+        if (!Object.hasOwn(actions,action)) continue;
+        const [selector, title, text] = actions[action];
+        const scope = source.closest(selector);
+        if (!scope) continue;
+        const id = source.dataset.id || scope.dataset.id || scope.closest('[data-line]')?.dataset.line;
+        const key = JSON.stringify([action,id,scope.dataset.rkey,source.dataset.input,source.dataset.person,source.textContent]);
+        let name = title;
+        if (['saveScene','saveChapter','saveArc','editLine','editThread','saveFact','noteSave'].includes(action) && id) name += ' ' + id;
+        if (action === 'aliasAdd' && source.dataset.person) name += ' ' + source.dataset.person;
+        if (action === 'save') name = surface.querySelector('h1')?.textContent || title;
+        if (action === 'saveRoutine') name += ' ' + (scope.querySelector('[data-f="at"]')?.value || '').replace('T', ' ');
+        const entry = { action, key, source, scope, name, verb:text || (source.textContent === '추가' ? '추가' : '저장') };
+        entry.saveKey = entry.verb === '저장' || action === 'saveEmbedding';
+        entries.push(entry);
+        if (action === 'saveOrganizePreferences' || action === 'dateFixAdd') {
+          // This card also contains switches that save immediately.
+          const fields = action === 'dateFixAdd' ? '#dateFixNumber,#dateFixDate,#dateFixTime' : '#setDetailLevel,#setNpcCoverage,#setQuoteMode';
+          for (const input of scope.querySelectorAll(fields)) owners.set(input.closest('label'), entry);
+          owners.set(source,entry);
+        } else owners.set(scope,entry);
+        if (action === 'addRoutine') {
+          const who = surface.querySelector('.routine-new');
+          if (who) owners.set(who,entry);
+        }
+      }
+      const find = action => entries.find(entry => entry.action === action);
+      const opened = requested && find(requested);
+      requested = null;
+      const focused = owner(surface?.querySelector('.is-focus'));
+      const fallback = world ? find('save') || find('create-world') || find('score-add')
+        : find('setupSave') || find('saveScene') || find('saveChapter') || find('saveArc');
+      show(opened || focused || entries.find(entry => entry.key === previous) || fallback);
+      if (active?.action === 'saveScene' && (active === opened || (focusedScene && active.scope.dataset.id === focusedScene))) {
+        active.scope.focus({preventScroll:true});
+      }
+      if (opened && ['trackerSave','addressSave'].includes(opened.action)) opened.scope.scrollIntoView({block:'nearest'});
+    }
+    return { refresh, status:() => show(active), disconnect:() => observer?.disconnect() };
   }
 
   function render() {
@@ -2619,13 +3056,17 @@
     err.hidden = !lastError;
     err.textContent = lastError;
     const content = root.querySelector('#content');
+    const focusedScene = root.activeElement?.closest?.('#sceneEditor')?.dataset.id;
     const scroll = content.scrollTop;
+    const shelves = shelfPositions(content);
     const folds = foldState(content);
     const jobError = info?.job?.error || info?.sceneJob?.error;
     const warning = jobError ? `<div class="note" role="alert">기억 정리를 마치지 못했습니다. ${esc(jobError)}</div>` : '';
     const translation = trPending || trError ? `<div class="note" role="status">${trError ? `한국어 번역을 마치지 못했습니다. ${esc(trError)}` : trWorking ? '한국어 번역 중입니다.' : trAuto ? '한국어 번역이 남아 있습니다.' : '자동 번역이 꺼져 있어 일부 항목이 영어로 보입니다.'} ${trPending ? `남은 항목: ${trPending}개.` : ''} <button data-act="retryTranslation">${trAuto || trError ? '남은 항목 다시 번역' : '지금 번역'}</button></div>` : '';
     content.innerHTML = warning + translation + subTabs() + VIEWS[tab]();
+    setupScenePicks(content);
     restoreFolds(content, folds);
+    restoreShelves(content, shelves);
     content.scrollTop = scroll;
     showWorldTab(content);
     root.querySelector('#inspector').innerHTML = inspector();
@@ -2638,26 +3079,335 @@
       sel?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
     }
     if (focus) {
-      const target = focus.kind === 'thread' ? root.querySelector(`[data-tid="${CSS.escape(focus.id)}"]`) : root.querySelector(`[data-fact="${CSS.escape(focus.id)}"]`);
-      focus = null;
+      const field = { thread:'tid', fact:'fact', note:'note' }[focus.kind];
+      const target = root.querySelector(`[data-${field}="${CSS.escape(focus.id)}"]`);
+      if (target || !scenesLoading) focus = null;
       if (target) {
         // A closed item sits inside the folded "닫힌 항목" box: open that too.
-        target.closest('details.paper')?.setAttribute('open', '');
+        target.closest('details.paper, details.world-card')?.setAttribute('open', '');
         if (target.tagName === 'DETAILS') target.open = true;
         target.classList.add('is-focus');
         target.scrollIntoView?.({ block: 'center' });
       }
     }
+    saveDock?.refresh(focusedScene);
     ensureLazyParts();
   }
 
   /* ---------- actions ---------- */
+
+  // Manual tools share the active chat, store, theme and token estimate with the library.
+  let quickDraft = '';
+  const manualNames = { scenes:'장면', chapters:'챕터', arcs:'큰 흐름', lines:'줄기', facts:'사실', notes:'수첩 메모', threads:'할 일', promises:'약속', selected:'선택 기억' };
+  const manualButton = (kind, who = '', scene = '') => `<button data-act="manualNew" data-kind="${kind}" data-who="${esc(who)}" data-origin="${esc(scene)}">＋ ${manualNames[kind]}</button>`;
+  const removeButton = (key,id) => `<button class="ghost" data-act="manualDelete" data-kind="${key}" data-id="${esc(id)}">${['chapters','arcs'].includes(key) ? '묶음 해제' : '삭제'}</button>`;
+  const choices = (list, chosen) => list.map(([key,name]) => `<option value="${esc(key)}" ${key === chosen ? 'selected' : ''}>${esc(name)}</option>`).join('');
+  const sceneChoices = (list) => list.map(x => [x.id,[x.id,x.time,clipText(x.title,35)].filter(Boolean).join(' · ')]);
+  // Populate before the browser opens the native menu, including touch/keyboard.
+  // In very large rooms expand on an explicit click, avoiding facts × scenes DOM nodes.
+  function setupScenePicks(content) {
+    const picks = content.querySelectorAll?.('select[data-scene-pick]') || [];
+    if (!picks.length) return;
+    const scenes = store?.scenes || [];
+    const list = sceneChoices(scenes);
+    const labels = new Map(list);
+    const full = choices(list);
+    for (const pick of picks) {
+      const kind = pick.dataset.scenePick, current = pick.value;
+      pick.dataset.initial = current;
+      const options = kind === 'note' ? [] : [['',kind === 'fact' ? '독립된 사실' : '연결 없음']];
+      if (current && !labels.has(current)) options.push([current,current+' · 장면 없음']);
+      const expand = () => {
+        pick.innerHTML = choices(options) + (kind === 'note' ? choices(sceneChoices(scenes.filter(x => !x.ooc || x.id === current))) : full);
+        pick.value = current;
+      };
+      if (picks.length * scenes.length <= 16000) { expand(); continue; }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ghost scene-choose';
+      button.textContent = (labels.get(current) || new Map(options).get(current) || '장면') + ' · 변경';
+      pick.hidden = true;
+      pick.after(button);
+      button.onclick = () => { expand(); button.remove(); pick.hidden = false; pick.focus(); };
+    }
+  }
+  const moveOptions = (id) => choices([...(id ? [['keep','현재 위치 유지']] : []),['date','작중 날짜순 · 날짜가 없으면 맨 뒤'],['first','맨 앞'],['last','맨 뒤'],...sceneChoices((store?.scenes || []).filter(x => x.id !== id)).map(([k,t]) => [k,t+' 다음'])]);
+  const charInfo = (value,limit) => `${value.length.toLocaleString()}${limit ? ' / '+Number(limit).toLocaleString() : ''}자 · 약 ${tokens(value)}토큰`;
+  function manualTools() {
+    if (tab === 'settings') return '<div class="buttons mm-tools"><button data-act="manualPrompts">기억 추출 프롬프트 관리</button></div>';
+    if (!room || !info) return '';
+    if (tab === 'home') return `<div class="paper mm-quick"><h2>기억 직접 입력</h2>
+      <textarea id="mmQuick" placeholder="기억할 장면이나 인물 정보, 약속을 적어 주세요. 다음 화면에서 세부 내용을 확인하고 저장합니다.">${esc(quickDraft)}</textarea>
+      <small id="mmCount">${charInfo(quickDraft)}</small><div class="buttons">${['scenes','facts','threads'].map(k => `<button data-act="quickNew" data-kind="${k}">${manualNames[k]} 추가</button>`).join('')}</div></div>`;
+    const keys = {timeline:['scenes'],scenes:['scenes','chapters','arcs'],lines:['lines','scenes'],person:['facts'],facts:['facts'],notebook:['facts'],ledger:['threads'],promises:['promises','threads']}[tab];
+    if (!keys) return '';
+    if (world?.notebook && ['person','notebook'].includes(tab)) keys.push('notes');
+    return `<div class="buttons mm-tools">${keys.map(k => manualButton(k)).join('')}</div>`;
+  }
+
+  function manualDialog(title, inner, submit, action = '저장') {
+    if (root.querySelector('.mm-dialog[open]')) return;
+    const origin = room;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'mm-dialog';
+    dlg.setAttribute('aria-label',title);
+    dlg.innerHTML = `<form><div class="mm-dialog-body"><h2>${esc(title)}</h2>${inner}<p class="mm-error" role="alert"></p>
+      </div><div class="buttons mm-dialog-actions"><button type="button" data-dismiss>취소</button><button type="submit" class="primary" aria-keyshortcuts="Control+Enter" title="${esc(action)} (Ctrl+Enter)">${esc(action)}</button></div></form>`;
+    root.append(dlg);
+    const form = dlg.querySelector('form');
+    const error = form.querySelector('.mm-error');
+    for (const name of ['click','input','change','keydown']) dlg.addEventListener(name,e => e.stopPropagation());
+    dlg.addEventListener('close',() => dlg.remove(),{once:true});
+    form.querySelector('[data-dismiss]').onclick = () => dlg.close();
+    let saving = false;
+    dlg.oncancel = e => { if (saving) e.preventDefault(); };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (saving) return;
+      if (busy || origin !== room) { error.textContent = '작업이 끝난 뒤 같은 방에서 저장해 주세요.'; return; }
+      const data = Object.fromEntries(new FormData(form));
+      saving = true;
+      const inputs = Array.from(form.elements).filter(x => !x.disabled);
+      inputs.forEach(x => x.disabled = true);
+      try {
+        const message = await submit(data,form);
+        dlg.close();
+        if (!disposed && origin === room) await act(async () => {},message || '저장했습니다.',{keepForm:true});
+      } catch (err) {
+        error.textContent = err.message || String(err);
+        error.scrollIntoView({block:'nearest'});
+      } finally {
+        saving = false;
+        inputs.forEach(x => x.disabled = false);
+      }
+    };
+    dlg.showModal();
+    return form;
+  }
+
+  function openManual(key, id, who, draft, origin = '') {
+    const base = '/chats/'+encodeURIComponent(room)+'/';
+    if (!store || storeRoom !== room) throw Error('기억을 불러온 뒤 다시 시도해 주세요.');
+    const select = (k,label,values) => `<label class="full">${label}<select name="${k}" required>${values}</select></label>`;
+    const field = (k,label,max,val='',area=false,required=false,placeholder='') => {
+      const attrs = `name="${k}" ${required ? 'required' : ''} placeholder="${esc(placeholder)}" data-limit="${max}"`;
+      return `<label class="${area ? 'full' : ''}">${label}${required ? ' *' : ''}${area ? `<textarea ${attrs}>${esc(val)}</textarea><small></small>` : `<input ${attrs} value="${esc(val)}">`}</label>`;
+    };
+    const optionalScene = empty => `<label class="full">연결 장면<select name="sceneId">${choices([['',empty],...sceneChoices(store.scenes)],origin)}</select></label>`;
+    const scenePick = () => select('sceneId','연결 장면',choices(sceneChoices(store.scenes.filter(sc => !sc.ooc)),origin || selectedScene));
+    const people = () => group() ? field('unaware','아직 모르는 인물',200)+field('guess','짐작만 하는 인물',200) : '';
+    let formHtml, route = key, verb = 'POST', title = manualNames[key]+' 추가';
+    if (key === 'scenes') {
+      formHtml = field('title','제목 · 비우면 자동',60)+field('time','작중 시간',60,'',false,false,'499-10-21 14:30')+
+        field('place','장소',100)+field('weather','날씨',30)+field('present','참석자 · 쉼표로 구분',300)+
+        select('position','넣을 위치',moveOptions())+field('summary','장면 요약',600,draft,true,true);
+    } else if (key === 'move') {
+      title = id+' 순서 변경';
+      route = 'scenes/'+encodeURIComponent(id)+'/move';
+      formHtml = select('position','옮길 위치',moveOptions(id));
+    } else if (key === 'facts') {
+      formHtml = field('about','대상 인물 또는 주제',100,who)+field('text','알게 된 사실',1000,draft,true,true)+
+        optionalScene('독립된 사실')+
+        (group() ? field('knownBy','아는 인물',200)+people() : '');
+    } else if (key === 'chapters' || key === 'arcs') {
+      const arc = key === 'arcs', source = arc ? 'chapters' : 'scenes';
+      const free = (store[source] || []).filter(x => !(store[key] || []).some(g => g[source].includes(x.id)));
+      if (!free.length) throw Error('먼저 묶이지 않은 '+(arc ? '챕터' : '장면')+'를 준비해 주세요.');
+      const list = choices(sceneChoices(free));
+      formHtml = select('first','시작',list)+select('last','끝 · 연속된 범위만 가능',list)+field('title','제목',60,'',false,true)+field('summary','요약',arc ? 600 : 700,'',true,true);
+    } else if (key === 'lines' || key === 'notes') {
+      if (!store.scenes.length) throw Error('먼저 연결할 장면을 추가해 주세요.');
+      formHtml = scenePick() + (key === 'lines' ? field('name','줄기 이름',30,'',false,true)+field('now','지금 상황',300,'',true) :
+        field('who','인물',40,who,false,true)+select('kind','구분',choices([['heart','속마음·다짐'],['about','대하는 법']]))+
+        field('about','대상',40)+field('when','상황',100)+field('text','메모',240,'',true,true));
+    } else if (key === 'selected') {
+      const item = (info.selectedMemories || lazyData('selected')?.items || []).find(x => x.id === id);
+      if (!item) throw Error('선택 기억을 다시 불러와 주세요.');
+      route = 'selected-memory/'+encodeURIComponent(id);
+      verb = 'PATCH';
+      title = '선택 기억 수정 · 원문 유지';
+      formHtml = field('title','제목',100,item.title,false,true)+field('summary','요약',4000,item.summary,true,true);
+    } else {
+      route = 'threads';
+      formHtml = select('kind','종류',choices(Object.entries({...KIND,plan:'작가 계획'}),key === 'promises' ? 'promise' : 'pending'))+
+        field('title','제목',80,Array.from(draft || '').slice(0,24).join(''),false,true)+field('since','시작',60)+'<div class="mm-history full" data-history></div>'+field('who','누구의 일',80,who)+field('toward','누구에게',80)+
+        field('detail','설명',300,draft,true)+field('dueDate','기한 날짜',60,'',false,false,'0499-10-21')+field('dueTime','기한 시각',30,'',false,false,'17:00')+
+        field('periodFrom','기간 시작일',60,'',false,false,'0499-10-21')+field('periodTo','기간 종료일',60,'',false,false,'0499-10-23')+
+        field('cause','원인',200)+field('need','풀리려면',120)+field('mystery','감추는 것 · 답 제외',160)+people();
+    }
+    const form = manualDialog(title,`<div class="form-grid">${formHtml}</div><p class="hint">* 필수 · 토큰 수는 추정치입니다. 답변에 넣는 전체 기억 한도는 ${Number(serverSettings?.memoryChars || 40000).toLocaleString()}자입니다.</p>`,async body => {
+      if (route === 'threads') Object.assign(body,form.querySelector('[data-history]').collectLinks());
+      const result = await api(verb,base+route,body);
+      if (draft !== undefined) quickDraft = '';
+      if (key === 'scenes' || key === 'move') {
+        selectedScene = result.id;
+        selectedGroup = null;
+        selectedArc = '';
+        tlDay = dayOfScene(key === 'move' ? store.scenes.find(x => x.id === id) : result) || '날짜 모름';
+        tlPart = tlMonth = null; tlRoom = room;
+      }
+      if (key === 'chapters') { selectedGroup = result.id; selectedScene = ''; selectedArc = ''; }
+      if (key === 'arcs') selectedArc = result.id;
+      if (key === 'selected') lazyPart('selected').key = '';
+      if (route === 'threads') { threadsRoom = ''; ledgerWho = ledgerFilter = 'all'; }
+      return (result.id || manualNames[key])+' 저장 완료';
+    });
+    if (!form) return;
+    if (route === 'threads') startHistory(form.querySelector('[data-history]'),null,origin);
+    const update = () => {
+      const kind = form.elements.namedItem('kind')?.value;
+      for (const el of form.querySelectorAll('[data-limit]')) {
+        const only = {periodFrom:['state'],periodTo:['state'],about:['about'],dueDate:['promise','pending'],dueTime:['promise','pending'],cause:['emotion'],need:['emotion'],mystery:['plan']}[el.name];
+        const hide = (kind && only && !only.includes(kind)) || (kind === 'plan' && ['who','toward','guess','unaware'].includes(el.name));
+        el.disabled = el.closest('label').hidden = Boolean(hide);
+        const max = el.name === 'place' && /[가-힣]/.test(el.value) ? 60 : +el.dataset.limit;
+        el.setCustomValidity(el.value.trim().length > max ? max+'자 이내로 입력해 주세요.' : '');
+        if (el.tagName === 'TEXTAREA') el.nextElementSibling.textContent = charInfo(el.value,el.dataset.limit);
+      }
+    };
+    form.addEventListener('input',update);
+    update();
+  }
+
+
+  async function promptDialog() {
+    const {defaults,profiles} = await api('GET','/settings/prompts');
+    const targets = {scene:'장면·인물 사실 추출',ledger:'할 일 추출 · 일상 켬',ledgerLite:'할 일 추출 · 일상 끔',chapter:'챕터 요약',arc:'큰 흐름 요약',facts:'사실 통합',selected:'선택 기억 요약'};
+    const form = manualDialog('기억 추출 프롬프트',`<p class="hint">모든 방에 적용됩니다. 각 단계마다 하나만 사용합니다. 원문과 동적 지침은 자동으로 전달됩니다.</p>
+      <div class="form-grid"><label>단계<select name="target">${choices(Object.entries(targets))}</select></label>
+      <label>프리셋<select name="pick"></select></label>
+      <div class="buttons full"><button type="button" data-new>＋ 지침 추가</button><button type="button" data-copy>기본 프롬프트 복사</button><button type="button" data-remove>삭제</button></div>
+      <label>이름<input name="name" maxlength="60"></label>
+      <label>방식<select name="mode"><option value="append">기본 지침 뒤에 추가</option><option value="replace">기본 지침 교체</option></select></label>
+      <label class="full">프롬프트<textarea name="text" class="mm-prompt" required></textarea><small></small></label></div>
+      <p class="hint">기본 프롬프트은 항상 보존됩니다. 교체할 때는 원래의 JSON 필드와 출력 규칙을 유지해 주세요. 기본 프롬프트을 선택해 적용하면 사용자 프리셋이 꺼집니다. 단계나 프리셋을 옮기기 전에 변경 사항을 저장해 주세요.</p>`,
+      async data => {
+        const next = profiles.map(p => p.target === data.target ? {...p,active:false} : p);
+        if (data.pick !== 'default') {
+          const p = {target:data.target,name:data.name,text:data.text,mode:data.mode,active:true};
+          if (data.pick === 'new') next.push(p);
+          else next[+data.pick] = p;
+        }
+        await api('POST','/settings/prompts',{previous:profiles,profiles:next});
+        return '프롬프트를 적용했습니다.';
+      },'저장하고 적용');
+    if (!form) return;
+    const [target,pick,name,mode,text] = ['target','pick','name','mode','text'].map(k => form.elements.namedItem(k));
+    const remove = form.querySelector('[data-remove]');
+    const meter = () => {
+      const base = defaults[target.value];
+      const combined = mode.value === 'append' ? base+'\n\n[사용자 추가 지침]\n'+text.value : text.value;
+      text.nextElementSibling.textContent = charInfo(text.value, text.readOnly ? null : 12000)+' · 적용 시 약 '+tokens(combined)+'토큰';
+    };
+    const fill = (copy = false) => {
+      const p = profiles[+pick.value];
+      const fixed = pick.value === 'default';
+      name.value = p?.name || (fixed ? '기본 프롬프트' : '');
+      mode.value = p?.mode || (fixed || copy ? 'replace' : 'append');
+      name.readOnly = text.readOnly = mode.disabled = fixed;
+      text.value = p?.text || (fixed || copy ? defaults[target.value] : '');
+      remove.hidden = !p;
+      form.querySelector('.mm-error').textContent = '';
+      meter();
+    };
+    const load = () => {
+      const stage = profiles.map((p,i) => [String(i),p]).filter(([,p]) => p.target === target.value);
+      const active = stage.find(([,p]) => p.active)?.[0] || 'default';
+      pick.innerHTML = choices([['default','기본 프롬프트'],...stage.map(([i,p]) => [i,p.name]),['new','새 프리셋']].map(([v,n]) => [v,(v === active ? '✓ ' : '')+n]),active);
+      fill();
+    };
+    target.onchange = load;
+    pick.onchange = () => fill();
+    mode.onchange = text.oninput = meter;
+    for (const type of ['new','copy']) form.querySelector('[data-'+type+']').onclick = () => {
+      pick.value = 'new';
+      fill(type === 'copy');
+      name.focus();
+    };
+    remove.onclick = async () => {
+      const i = +pick.value;
+      if (!profiles[i] || !confirm('이 프리셋을 삭제할까요? 사용 중이면 기본 프롬프트으로 돌아갑니다.')) return;
+      remove.disabled = true;
+      try {
+        await api('POST','/settings/prompts',{previous:profiles,profiles:profiles.filter((_,j) => j !== i)});
+        profiles.splice(i,1);
+        load();
+      } catch (e) { form.querySelector('.mm-error').textContent = e.message; }
+      finally { remove.disabled = false; }
+    };
+    load();
+  }
+
+  function rowTools() {
+    return '<div class="buttons"><button data-act="rowUp">위로</button><button data-act="rowDown">아래로</button><button data-act="rowRemove">삭제</button></div>';
+  }
+  function editSubrow(action,el) {
+    if (action === 'newEvent' || action === 'newRec') {
+      const rec = action === 'newRec';
+      const box = root.querySelector(rec ? '#recEditor' : '#eventEditor');
+      const temp = document.createElement('template');
+      const s = store.scenes.find(x => x.id === root.querySelector('#sceneEditor').dataset.id);
+      temp.innerHTML = sceneEditor({...s,events:[{text:'',quotes:[]}],recollections:[{who:'',remembers:'full'}]});
+      const row = temp.content.querySelector(rec ? '[data-rec]' : '[data-event]');
+      row.dataset[rec ? 'rec' : 'event'] = 'new';
+      box.querySelector(':scope > .hint')?.remove();
+      box.append(row);
+      row.querySelector('[data-f]').focus();
+    } else {
+      const row = el.closest('article');
+      if (action === 'rowUp' && row.previousElementSibling) row.previousElementSibling.before(row);
+      if (action === 'rowDown' && row.nextElementSibling) row.nextElementSibling.after(row);
+      // Moving the article also detaches the button that held keyboard focus.
+      if (action === 'rowUp' || action === 'rowDown') el.focus({preventScroll:true});
+      if (action === 'rowRemove' && (!row.querySelector('[data-quote]:not([data-removed])') || confirm('이 사건에 연결된 대사도 함께 제거할까요?'))) {
+        const editor = row.closest('#sceneEditor');
+        row.remove();
+        editor?.focus({preventScroll:true});
+      }
+    }
+  }
+
 
   async function handle(actName, el) {
     const id = el?.dataset?.id;
     const chat = encodeURIComponent(room);
     if (actName !== 'fresh' && !actName.startsWith('deleteFact') && actName !== 'closeThread' && actName !== 'factBulkDelete' && actName !== 'rebuildChapters' && actName !== 'deleteRoutine' && !['trackerUndoApplied', 'nameApply', 'mergeApply', 'aliasApply', 'nameUndo', 'nameAutoUndo', 'groupApply', 'aliasRemove', 'nameForget', 'nameForgetAll', 'backupDownload', 'restoreApply', 'restoreUndo', 'addressDelete', 'stateReset', 'placeDelete', 'keepDelete', 'noteDelete', 'noteRebuildAll', 'trackerDelete', 'trackerDropStart'].includes(actName)) armed = '';
     switch (actName) {
+      case 'newQuote': case 'removeQuote':
+        return editQuote(actName,el);
+      case 'newEvent': case 'newRec': case 'rowUp': case 'rowDown': case 'rowRemove':
+        return editSubrow(actName,el);
+      case 'editSceneHere':
+        selectedScene = id;
+        selectedArc = '';
+        selectedGroup = null;
+        tab = 'scenes';
+        render();
+        return root.querySelector('#sceneEditor')?.scrollIntoView({block:'start'});
+      case 'manualPrompts':
+      case 'manualNew':
+      case 'quickNew':
+        try {
+          if (actName === 'manualPrompts') return await promptDialog();
+          return openManual(el.dataset.kind,id,el.dataset.who,actName === 'quickNew' ? quickDraft : undefined, el.dataset.origin);
+        } catch (err) { lastError = err.message; return render(); }
+      case 'manualDelete': {
+        const key = el.dataset.kind;
+        const hint = key === 'scenes' ? '연결된 사건과 수첩 메모도 삭제됩니다. 사실과 할 일은 연결만 해제되고 채팅 원문은 유지됩니다.' :
+          key === 'lines' ? '모든 장면에서 이 줄기를 지웁니다.' : ['chapters','arcs'].includes(key) ? '하위 기록을 남기고 묶음과 해당 요약을 삭제합니다.' : '되돌릴 수 없습니다.';
+        if (!confirm(`${id} · ${manualNames[key]} 삭제\n${hint}`)) return;
+        return act(async () => {
+          if (key === 'lines') await api('POST',`/chats/${chat}/lines`,{name:id,remove:true});
+          else await api('DELETE',`/chats/${chat}/${key}/${encodeURIComponent(id)}`);
+          if (key === 'scenes') { worldRoom = ''; threadsRoom = ''; }
+          if (['scenes','chapters','arcs'].includes(key)) {
+            selectedGroup = null; selectedArc = '';
+            if (id === selectedScene) selectedScene = '';
+          }
+          if (key === 'threads') { threadsRoom = ''; pickedThreads.delete(id); actionLog.length = 0; }
+        },'삭제했습니다.');
+      }
       case 'factPickClear':
         pickedFacts.clear();
         return render();
@@ -2736,7 +3486,7 @@
         const fixes = koreanEditsIn(box);
         const from = box.dataset.line;
         const fields = { name: box.querySelector('[data-line-name]').value, now: box.querySelector('[data-line-now]').value };
-        return act(async () => api('POST', `/chats/${chat}/lines/edit`, { ...(await applyKoreanEdits(fixes, fields)), from }), '줄기를 저장했습니다.');
+        return act(async () => api('POST', `/chats/${chat}/lines/edit`, { ...(await applyKoreanEdits(fixes, fields)), from }), '줄기를 저장했습니다.',{keepForm:true});
       }
       case 'routinePeopleSave': {
         const people = [...root.querySelectorAll('[data-routine-person]')].filter((x) => x.checked).map((x) => x.dataset.routinePerson);
@@ -3134,12 +3884,14 @@
         const text = root.querySelector(`[data-note-text="${CSS.escape(id)}"]`)?.value ?? '';
         const when = root.querySelector(`[data-note-when="${CSS.escape(id)}"]`)?.value;
         // A corrected Korean line becomes the note's own language (read now, before act() draws the screen again).
+        const pick = root.querySelector(`[data-note="${CSS.escape(id)}"] [data-scene-pick]`);
+        const sceneId = pick.value !== pick.dataset.initial ? pick.value : undefined;
         const fixes = koreanEditsIn(root.querySelector(`[data-note="${CSS.escape(id)}"]`));
         return act(async () => {
           const body = await applyKoreanEdits(fixes, { text, ...(when != null ? { when } : {}) });
-          await api('POST', `/chats/${chat}/notebook`, { action: 'edit', id, ...body });
+          await api('POST', `/chats/${chat}/notebook`, { action: 'edit', id, ...body, sceneId });
           world = null;
-        }, '메모를 저장했습니다.');
+        }, '메모를 저장했습니다.', {keepForm:true});
       }
       case 'noteStar':
       case 'noteUnstar':
@@ -3330,19 +4082,19 @@
         const fixes = koreanEditsIn(ed);
         const body = { title: ed.querySelector('#aTitle').value, summary: ed.querySelector('#aSummary').value, turns: ed.querySelector('#aTurns').value.split('\n'), keep: ed.querySelector('#aKeep').value.split('\n') };
         const aid = ed.dataset.id;
-        return act(async () => api('PATCH', `/chats/${chat}/arcs/${encodeURIComponent(aid)}`, await applyKoreanEdits(fixes, body)), '큰 흐름을 저장했습니다.');
+        return act(async () => api('PATCH', `/chats/${chat}/arcs/${encodeURIComponent(aid)}`, await applyKoreanEdits(fixes, body)), '큰 흐름을 저장했습니다.',{keepForm:true});
       }
       case 'saveChapter': {
         const ed = root.querySelector('#chapterEditor');
         const fixes = koreanEditsIn(ed);
         const body = { title: ed.querySelector('#cTitle').value, summary: ed.querySelector('#cSummary').value, turns: ed.querySelector('#cTurns').value.split('\n'), keep: ed.querySelector('#cKeep').value.split('\n') };
         const cid = ed.dataset.id;
-        return act(async () => api('PATCH', `/chats/${chat}/chapters/${encodeURIComponent(cid)}`, await applyKoreanEdits(fixes, body)), '챕터를 저장했습니다.');
+        return act(async () => api('PATCH', `/chats/${chat}/chapters/${encodeURIComponent(cid)}`, await applyKoreanEdits(fixes, body)), '챕터를 저장했습니다.',{keepForm:true});
       }
       case 'saveScene': {
         const fixes = koreanEditsIn(root.querySelector('#sceneEditor'));
         const { id: sid, body } = readScene();
-        return act(async () => api('PATCH', `/chats/${chat}/scenes/${encodeURIComponent(sid)}`, await applyKoreanEdits(fixes, body)), '장면을 저장했습니다.');
+        return act(async () => api('PATCH', `/chats/${chat}/scenes/${encodeURIComponent(sid)}`, await applyKoreanEdits(fixes, body)).then(saved => { tlDay = dayOfScene(saved) || '날짜 모름'; tlMonth = tlPart = null; selectedGroup = null; }), '장면을 저장했습니다.',{keepForm:true});
       }
       case 'saveFact': {
         const row = root.querySelector(`[data-fact="${CSS.escape(id)}"]`);
@@ -3350,8 +4102,9 @@
         const guess = row.querySelector('[data-f="guess"]');
         const knownBy = row.querySelector('[data-f="knownBy"]');
         const fixes = koreanEditsIn(row);
-        const body = { text: row.querySelector('textarea').value, ...(unaware ? { unaware: unaware.value, guess: guess.value } : {}), ...(knownBy ? { knownBy: knownBy.value } : {}) };
-        return act(async () => api('PATCH', `/chats/${chat}/facts/${encodeURIComponent(id)}`, await applyKoreanEdits(fixes, body)), '사실을 저장했습니다.');
+        const pick = row.querySelector('[data-scene-pick]');
+        const body = { about:row.querySelector('[data-f="about"]').value, sceneId:pick.value === pick.dataset.initial ? undefined : pick.value, text: row.querySelector('textarea').value, ...(unaware ? { unaware: unaware.value, guess: guess.value } : {}), ...(knownBy ? { knownBy: knownBy.value } : {}) };
+        return act(async () => api('PATCH', `/chats/${chat}/facts/${encodeURIComponent(id)}`, await applyKoreanEdits(fixes, body)), '사실을 저장했습니다.',{keepForm:true});
       }
       case 'deleteFact':
         if (armed !== `fact:${id}`) {
@@ -3363,12 +4116,12 @@
       case 'editThread': {
         const box = root.querySelector(`[data-thread="${CSS.escape(id)}"]`);
         const fixes = koreanEditsIn(box);
-        const body = {};
-        for (const f of ['title', 'who', 'toward', 'detail', 'latest', 'need', 'mystery', 'unaware', 'guess', 'dueDate', 'dueTime']) {
+        const body = box.closest('[data-tid]').querySelector('[data-history]').collectLinks?.() || {};
+        for (const f of ['title', 'who', 'toward', 'detail', 'latest', 'need', 'mystery', 'since', 'cause', 'kind', 'periodFrom', 'periodTo', 'unaware', 'guess', 'dueDate', 'dueTime']) {
           const el = box?.querySelector(`[data-f="${f}"]`);
           if (el) body[f] = el.value;
         }
-        return act(async () => api('POST', `/chats/${chat}/threads/${encodeURIComponent(id)}/edit`, await applyKoreanEdits(fixes, body)), `${id} 항목을 저장했습니다.`);
+        return act(async () => api('POST', `/chats/${chat}/threads/${encodeURIComponent(id)}/edit`, await applyKoreanEdits(fixes, body)), `${id} 항목을 저장했습니다.`,{keepForm:true});
       }
       case 'reopen':
         return act(() => api('POST', `/chats/${chat}/threads/${encodeURIComponent(id)}/reopen`), `${id} 항목을 다시 열었습니다.`);
@@ -3834,6 +4587,7 @@
     if (current && current !== room) {
       room = current;
       resetRoomUi();
+      root?.querySelector('.mm-dialog')?.close();
       store = null;
       storeRoom = '';
       trMap = {};
@@ -3849,6 +4603,7 @@
   }
 
   function closeLibrary() {
+    root?.querySelector('.mm-dialog')?.close();
     if (!open) return;
     open = false;
     clearTimeout(pollTimer);
@@ -3913,6 +4668,9 @@
         </aside>
         <div class="workspace">
           <header class="topbar"><div class="crumb"><select id="roomSelect" aria-label="채팅방"></select></div>
+            <button type="button" id="floatingSave" class="primary" hidden>
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h12l5 5v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z M8 3v6h8V3 M7 21v-7h10v7"/></svg>
+              <span></span><b></b></button>
             <button id="themeToggle" class="theme-toggle" aria-label="화면 밝기 바꾸기"></button>
             <button id="close" class="close" aria-label="기억 서재 닫기" title="닫기">${icon('close')}</button></header>
           <div id="status" role="status"></div><div id="error" hidden></div>
@@ -3928,6 +4686,7 @@
     launcher?.setAttribute('data-theme', theme);
     installSelectionButton();
     setupPanelMove();
+    saveDock = setupSaveDock();
     // 세계관 설정집 연동 v2: whether the 「세계관」 tab is there is known from the start, so World Archive's own
     // floating button hides even before this screen is first opened. The one request when the page loads.
     void checkWorldTab();
@@ -3992,6 +4751,7 @@
       rememberRoomTab(room, tab);
       room = e.target.value;
       resetRoomUi();
+      root?.querySelector('.mm-dialog')?.close();
       noteRecentRoom(room);
       tab = roomTab(room) || tab;
       store = null;
@@ -4006,17 +4766,6 @@
       void act(() => api('POST', `/chats/${encodeURIComponent(room)}/${on ? 'enable' : 'disable'}`), on ? '이 방에서 기억을 켰습니다. 처음 켜셨다면 ‘이어서 정리’를 눌러 주세요.' : '이 방의 기억 갱신을 껐습니다.');
     };
     root.addEventListener('change', (e) => {
-      // 페르소나 말 표시: a row being edited (saved only with 저장).
-      const speechRow = e.target.closest?.('[data-speech-row]');
-      if (speechRow && speechRows) {
-        const r = speechRows[Number(speechRow.dataset.speechRow)];
-        if (r) {
-          if ('speechFrom' in e.target.dataset) r.from = Math.max(1, Math.floor(Number(e.target.value) || 1));
-          if ('speechMark' in e.target.dataset) r.mark = e.target.value;
-          if ('speechLang' in e.target.dataset) r.lang = e.target.value;
-        }
-        return render();
-      }
       if (e.target.dataset?.pickFact) {
         if (e.target.checked) pickedFacts.add(e.target.dataset.pickFact);
         else pickedFacts.delete(e.target.dataset.pickFact);
@@ -4238,6 +4987,7 @@
         armed = '';
         if (link.dataset.gotoScene) {
           selectedScene = link.dataset.gotoScene;
+          selectedArc = '';
           selectedGroup = null;
           tab = 'scenes';
           root.querySelector('#content').scrollTop = 0;
@@ -4252,12 +5002,17 @@
           root.querySelector('#content').scrollTop = 0;
         } else if (link.dataset.gotoThread) {
           tab = 'ledger';
+          ledgerWho = ledgerFilter = 'all';
           focus = { kind: 'thread', id: link.dataset.gotoThread };
+        } else if (link.dataset.gotoNote) {
+          tab = 'notebook';
+          focus = { kind:'note', id:link.dataset.gotoNote };
         } else if (link.dataset.gotoFact) {
           tab = 'facts';
           focus = { kind: 'fact', id: link.dataset.gotoFact };
         }
         void ensureScenes();
+        void ensureWorld();
         return render();
       }
       const n = e.target.closest('button');
@@ -4268,6 +5023,11 @@
         return;
       }
       if (!n || busy) return;
+      if (n.dataset.historyEdit !== undefined) {
+        const t = threadList().find(t => t.id === n.closest('[data-tid]').dataset.tid);
+        if (t) startHistory(n.closest('[data-history]'),t);
+        return;
+      }
       if (n.dataset.act === 'selectPerson') {
         selectedPerson = n.dataset.id || '';
         return render();
@@ -4299,6 +5059,30 @@
         return render();
       }
       if (n.dataset.act) void handle(n.dataset.act, n);
+    });
+    root.addEventListener('input',e => {
+      // 페르소나 말 표시: a row being edited (saved only with 저장).
+      const speechRow = e.target.closest?.('[data-speech-row]');
+      if (speechRow && speechRows) {
+        const r = speechRows[Number(speechRow.dataset.speechRow)];
+        if (r) {
+          if ('speechFrom' in e.target.dataset) r.from = Math.max(1, Math.floor(Number(e.target.value) || 1));
+          if ('speechMark' in e.target.dataset) r.mark = e.target.value;
+          if ('speechLang' in e.target.dataset) r.lang = e.target.value;
+        }
+        const actions = speechRow.closest('details').querySelector('.speech-actions');
+        const dirty = JSON.stringify(speechRowsFrom(info.speechMarks)) !== JSON.stringify(speechRows);
+        actions.querySelector('[data-act="speechSave"]').disabled = !dirty;
+        actions.querySelector('small').hidden = !dirty;
+        saveDock?.status();
+        return;
+      }
+      if (e.target.id === 'mmQuick') {
+        quickDraft = e.target.value;
+        root.querySelector('#mmCount').textContent = charInfo(quickDraft);
+      }
+      const meter = e.target.nextElementSibling?.matches('[data-meter]') ? e.target.nextElementSibling : null;
+      if (meter) meter.textContent = charInfo(e.target.value,meter.dataset.meter);
     });
     root.addEventListener('toggle', (e) => {
       const key = e.target?.dataset?.list;
@@ -4336,6 +5120,7 @@
 
   function cleanup() {
     disposed = true;
+    saveDock?.disconnect();
     clearTimeout(selectionTimer);document.removeEventListener('selectionchange', selectionChanged);window.removeEventListener?.('scroll',hideSelectedButton,true);selectedButton?.remove();
     clearTimeout(pollTimer);
     root?.host?.remove();

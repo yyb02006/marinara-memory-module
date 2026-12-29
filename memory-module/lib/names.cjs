@@ -27,6 +27,7 @@ const PLACEHOLDERS = new Set(['user', 'narrator', 'character', '사용자', '서
 function fieldsOf(store, ledger) {
   const out = [];
   const add = (doc, area, path, kind, label, mark) => out.push({ doc, area, path, kind, label, mark });
+  const quoteLabel = (label, q) => q.manualId ? `${label} · 직접 입력 대사` : `${label} · #${q.number}.${q.sentence}`;
   const scenes = store?.scenes || [];
   scenes.forEach((sc, si) => {
     const base = ['scenes', si];
@@ -38,14 +39,14 @@ function fieldsOf(store, ledger) {
       for (const f of ['text', 'why']) add('scenes', 'events', [...base, 'events', ei, f], 'text', label, mark);
       (e.quotes || []).forEach((q, qi) => {
         const qm = { path: [...base, 'events', ei, 'quotes', qi], fields: { manual: true, manualAt: true } };
-        add('scenes', 'quoteBy', [...base, 'events', ei, 'quotes', qi, 'by'], 'name', `${label} · #${q.number}.${q.sentence}`, qm);
-        add('scenes', 'quoteTo', [...base, 'events', ei, 'quotes', qi, 'to'], 'names', `${label} · #${q.number}.${q.sentence}`, qm);
+        add('scenes', 'quoteBy', [...base, 'events', ei, 'quotes', qi, 'by'], 'name', quoteLabel(label, q), qm);
+        add('scenes', 'quoteTo', [...base, 'events', ei, 'quotes', qi, 'to'], 'names', quoteLabel(label, q), qm);
       });
     });
     (sc.loose || []).forEach((q, qi) => {
       const qm = { path: [...base, 'loose', qi], fields: { manual: true, manualAt: true } };
-      add('scenes', 'quoteBy', [...base, 'loose', qi, 'by'], 'name', `${label} · #${q.number}.${q.sentence}`, qm);
-      add('scenes', 'quoteTo', [...base, 'loose', qi, 'to'], 'names', `${label} · #${q.number}.${q.sentence}`, qm);
+      add('scenes', 'quoteBy', [...base, 'loose', qi, 'by'], 'name', quoteLabel(label, q), qm);
+      add('scenes', 'quoteTo', [...base, 'loose', qi, 'to'], 'names', quoteLabel(label, q), qm);
     });
     (sc.recollections || []).forEach((r, ri) => {
       add('scenes', 'events', [...base, 'recollections', ri, 'who'], 'name', label, mark);

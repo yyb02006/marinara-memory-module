@@ -585,7 +585,7 @@ function answerSuggestion(book, id, status) {
  */
 function learnFromSceneEdit(book, { store, oldScene, newScene, table, options = {} }) {
   const quotesOf = (scene) => [...(scene?.events || []).flatMap((e) => e.quotes || []), ...(scene?.loose || [])];
-  const place = (q) => `${q.number}.${q.sentence}`;
+  const place = (q) => q.manualId ? 'manual:' + q.manualId : `${q.number}.${q.sentence}`;
   const old = new Map(quotesOf(oldScene).map((q) => [place(q), q]));
   const names = S.sceneNames(store, newScene);
   const made = { address: 0, alias: 0, guess: 0 };

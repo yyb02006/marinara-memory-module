@@ -52,10 +52,10 @@ test('the endpoint refuses empty or oversized input, and returns the note as it 
   assert.match((await call('POST /chats/:id/translations/back', 'b1', { items: [{ en: 'Sera kept the letters.', ko: '세라가 편지를 태움.' }] })).error, /연결을 설정/);
 });
 
-test('the library: memory notes get an editable Korean box, story quotes keep the read-only note, saves apply corrections first', () => {
+test('the library: memory notes get an editable Korean box, quotes keep the automatic translation hint separate, saves apply corrections first', () => {
   const src = fs.readFileSync(path.join(__dirname, '../extension/runtime.js'), 'utf8');
   for (const x of ['a.title', 'a.summary', 'c.title', 'c.summary', 'e.text', 'e.why', 'r.text', 's.title', 's.summary', 'f.text', 't.title', 't.detail', 't.need']) assert.ok(src.includes('${trEdit(' + x + ')}'), x);
-  assert.ok(src.includes('trNote(q.text)') && !src.includes('trEdit(q.text)'), 'quotes stay read-only');
+  assert.ok(src.includes('trNote(q.text)') && !src.includes('trEdit(q.text)'), 'automatic translations are not editable memory notes');
   // act() draws the screen again before it runs: a save must read its form (and the Korean boxes) before act(), or it
   // saves what was on screen before the edit (the 0.15.0 bug).
   for (const act of ['saveArc', 'saveChapter', 'saveScene', 'saveFact', 'editThread']) {
@@ -76,9 +76,11 @@ test('the library: corrections replace the note in what was read, story quotes s
   const calls = [];
   const api = async (method, url, body) => { calls.push(body); return { items: body.items.map((x) => ({ en: `${x.en} (fixed)` })) }; };
   const applyKoreanEdits = require('node:vm').runInNewContext(`(${fnSrc.trim()})`, { api, room: 'r1', Map, Object, Array, encodeURIComponent });
-  const body = { title: 'Old title', summary: 'Keep me', events: [{ text: 'Old title', quotes: [{ text: 'Old title' }] }] };
+  const body = { original:{ title:'Old title' }, loose:[{ text:'Old title' }], title: 'Old title', summary: 'Keep me', events: [{ text: 'Old title', quotes: [{ text: 'Old title' }] }] };
   const out = await applyKoreanEdits([{ en: 'Old title', ko: '새 제목' }], body);
   assert.equal(out.title, 'Old title (fixed)');
+  assert.equal(out.original.title, 'Old title');
+  assert.equal(out.loose[0].text, 'Old title');
   assert.equal(out.summary, 'Keep me');
   assert.equal(out.events[0].text, 'Old title (fixed)');
   assert.equal(out.events[0].quotes[0].text, 'Old title', 'a quote from the story is never changed');

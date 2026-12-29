@@ -5,6 +5,7 @@
 // Pure logic only; the engine side lives in service.cjs.
 
 const L = require('./ledger.cjs');
+const Chain = require('./thread-scenes.cjs');
 const S = require('./scenes.cjs');
 
 const MAX_RECALL = 4;
@@ -497,13 +498,22 @@ function fastRecall(list, ledger, recent, userMessage, { tr = null } = {}) {
     for (const w of bags[i]) if (now.has(w)) score += Math.log((list.length + 1) / df.get(w)) * wordWeight(w);
     return { scene, score };
   });
-  // An open ledger item whose words come up now pulls in the scene it started in.
+  // An edited history can point to several candidate scenes. The normal recall cap still applies.
+  let sceneIndex;
   for (const t of ledger?.threads || []) {
-    if (t.status !== 'open' || !t.evidence?.[0]) continue;
+    if (t.status !== 'open' || t.plan || t.mergedInto) continue;
+    const number = Chain.origin(t);
+    if (!Array.isArray(t.sceneLinks) && (t.sceneId === null || (!t.sceneId && number == null))) continue;
     const title = typeof tr === 'function' && t.title ? `${t.title} ${tr(t.title) || ''}` : t.title;
     const hit = [...words(title)].filter((w) => now.has(w)).length;
     if (!hit) continue;
-    const origin = scored.find((x) => x.scene.start <= t.evidence[0].number && t.evidence[0].number <= x.scene.end);
+    if (Array.isArray(t.sceneLinks)) {
+      sceneIndex ||= Chain.index(list);
+      const ids = new Set(Chain.resolve(t,sceneIndex).map(r=>r.sceneId));
+      for (const x of scored) if (ids.has(x.scene.id)) x.score += 2 * hit;
+      continue;
+    }
+    const origin = scored.find(({scene}) => t.sceneId ? scene.id === t.sceneId : scene.start <= number && number <= scene.end);
     if (origin) origin.score += 2 * hit;
   }
   return scored

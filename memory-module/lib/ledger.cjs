@@ -3,6 +3,7 @@
 // No engine access here, so every piece can be tested on its own.
 
 const crypto = require('node:crypto');
+const Chain = require('./thread-scenes.cjs');
 const A = require('./aliases.cjs');
 
 const KINDS = ['promise', 'emotion', 'secret', 'pending', 'state'];
@@ -908,23 +909,30 @@ const AFTER_LINES = 3;
  * ("→ 그 뒤: 3화 같이 보기 — 3화 다 봄 (S10)"). Without them the scene reads as if it were still so.
  * sceneAt(number) → the id of the scene a message number falls in (or null). Author's plans and merged items are left out.
  */
-function afterLines(ledger, scene, sceneAt = () => null) {
+function afterLines(ledger, scene, sceneAt = () => null, idx = null) {
   if (!ledger || !scene || typeof scene.start !== 'number' || typeof scene.end !== 'number') return [];
-  const began = (t) => {
-    const n = t.openedAt?.number ?? t.evidence?.[0]?.number;
-    return typeof n === 'number' && n >= scene.start && n <= scene.end;
-  };
   const where = (n) => { const id = typeof n === 'number' ? sceneAt(n) : null; return id && id !== scene.id ? ` (${id})` : typeof n === 'number' && n > scene.end ? ` (#${n})` : ''; };
   const out = [];
-  for (const t of (ledger.threads || []).filter((x) => !x.plan && !x.mergedInto && began(x))) {
+  for (const t of ledger.threads || []) {
+    if (t.plan || t.mergedInto) continue;
+    const chain = Array.isArray(t.sceneLinks) ? (idx ? Chain.resolve(t,idx) : t.sceneLinks) : null;
+    const n = Chain.origin(t);
+    const linked = chain ? chain.some(r => r.sceneId === scene.id && r.role !== 'end')
+      : t.sceneId !== undefined ? t.sceneId != null && t.sceneId === scene.id
+      : typeof n === 'number' && n >= scene.start && n <= scene.end;
+    if (!linked) continue;
+    const target = role => {
+      const id = chain.findLast(r => r.role === role)?.sceneId;
+      return id && id !== scene.id ? ' ('+id+')' : '';
+    };
     if (t.status !== 'open') {
       // The reason may end with the scene it was said in ("… (S10)"); the line says where on its own.
       const how = String(t.closed?.how || '').replace(/\s*\(S\d+\)\s*$/, '');
       if (!how || /에 합침/.test(how)) continue;
-      out.push(`→ 그 뒤: ${t.title} — ${how}${where(t.closed?.at?.number)}${unawareNote(t)}`);
-    } else if (t.latest?.text && (t.latest.number ?? 0) > scene.end) {
+      out.push(`→ 그 뒤: ${t.title} — ${how}${chain ? target('end') : where(t.closed?.at?.number)}${unawareNote(t)}`);
+    } else if (t.latest?.text && ((t.latest.number ?? 0) > scene.end || ((t.sceneId || chain) && t.latest.by === 'hand'))) {
       // Who does not know, or only guesses, goes with the line: this one is recalled with an old scene, away from the item itself.
-      out.push(`→ 지금: ${t.title} — ${t.latest.text}${where(t.latest.number)}${unawareNote(t)}`);
+      out.push(`→ 지금: ${t.title} — ${t.latest.text}${chain ? target('change') : where(t.latest.number)}${unawareNote(t)}`);
     }
     if (out.length >= AFTER_LINES) break;
   }
