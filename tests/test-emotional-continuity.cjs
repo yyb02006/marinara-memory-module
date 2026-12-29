@@ -1,6 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'mm-continuity-'));
+process.env.DATA_DIR = dir;
+test.after(() => fs.rmSync(dir, {recursive:true, force:true}));
 const S = require('../memory-module/lib/scenes.cjs');
 const service = require('../memory-module/lib/service.cjs')._test;
 
